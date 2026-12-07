@@ -256,6 +256,7 @@ pub fn extract_mesh(map: &GmpMap) -> Mesh3D {
     extract_mesh_with_flat_camera(map, 0.0, 0.0)
 }
 
+#[cfg(test)]
 pub fn extract_mesh_with_flat_camera(map: &GmpMap, cam_x: f32, cam_y: f32) -> Mesh3D {
     extract_mesh_with_projection(
         map,

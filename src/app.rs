@@ -1,7 +1,7 @@
 //! Application state and egui scaffold.
 
 use crate::inventory::{inspect_container, GmpInventory, MapSummary};
-use crate::mesh::{extract_mesh_with_flat_camera, Mesh3D};
+use crate::mesh::{extract_mesh_with_projection, Gta2Projection, Mesh3D};
 use crate::render3d::{render_mesh, OrbitCamera};
 use eframe::egui;
 use gta2_rs::map::{face_flat, GmpMap};
@@ -34,7 +34,7 @@ impl LoadedMap {
         let map = gta2_rs::map::parse_gmp(data)
             .map_err(|error| format!("could not parse {}: {error}", path.display()))?;
         let summary = MapSummary::from_map(&map);
-        let mesh = extract_mesh_with_flat_camera(&map, 0.0, 0.0);
+        let mesh = extract_mesh_with_projection(&map, Gta2Projection::default());
 
         Ok(Self {
             path,
@@ -307,7 +307,15 @@ impl App {
         if !has_diagonal && loaded.mesh_flat_camera == flat_camera {
             return;
         }
-        loaded.mesh = extract_mesh_with_flat_camera(&loaded.map, flat_camera[0], flat_camera[1]);
+        let projection = Gta2Projection {
+            cam_x: flat_camera[0],
+            cam_y: flat_camera[1],
+            cam_z: self.camera.target[2],
+            screen_scale: 1.0,
+            center_x: 0.0,
+            center_y: 0.0,
+        };
+        loaded.mesh = extract_mesh_with_projection(&loaded.map, projection);
         loaded.mesh_flat_camera = flat_camera;
     }
 
