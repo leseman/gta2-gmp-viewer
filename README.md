@@ -4,15 +4,17 @@ A standalone, read-only viewer for GTA2 `.GMP` map files. It renders cached
 3D wireframe or solid-shaded mesh with orbit, pan, scroll/pinch zoom, `+` / `-`,
 reset, fit, arrow-key movement, face colours, grid/axes, bounding box,
 inclusive x/y region and z-layer filters, cell inspection, **Edit → Go to**,
-and filter reset.
+and filter reset. The map heading shows the opened file name; mesh statistics
+are in **Show map info**.
 
 Menu bar:
 
 - **File:** Open map, **Open recent** (last three, most-recently-used order;
   saved per user; Clear recent), Close map, Reload map
-- **Edit:** **Go to** a cell by X/Y/Z position
+- **Edit:** **Go to** a cell by X/Y/Z position; the selected cell is framed in view
 - **View:** Zoom in, Zoom out, Fit, Reset, **Render → Wireframe / Solid shaded**
-- **Map:** **Show map info**
+- **Map:** **Show map info**, including rendered-mesh triangle/vertex/edge counts,
+  cells, emitted cells, and unresolved cells
 
 Close map, Reload map, Show map info, Zoom in/out, Fit, and Reset are disabled
 until a map is loaded.
@@ -20,8 +22,9 @@ until a map is loaded.
 On macOS these are **native system menus**; other platforms retain the
 in-window egui menu bar. **Show map info** opens a scrollable window containing
 container, block, slope, zone, chunk, and format inventory. macOS accelerators
-include Cmd-O, Cmd-W, Cmd-R, Cmd +/-, Cmd-0/1, and Cmd-I. Filters remain in
-the sidebar. The permanent **Selected block** pane shows **X pos**, **Y pos**,
+include Cmd-O, Cmd-W, Cmd-R, Cmd +/-, Cmd-0/1, and Cmd-I. The collapsible
+sidebar contains **Selected block** and **Filters**. The permanent **Selected
+block** pane shows **X pos**, **Y pos**,
 **Z pos**, **Slope type**, slope kind, block id, and face details after clicking
 a rendered block or choosing **Edit → Go to**; clicking empty space clears a
 clicked selection. Selection and source-cell highlighting are preserved while

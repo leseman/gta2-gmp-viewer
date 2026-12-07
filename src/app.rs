@@ -2,8 +2,8 @@
 
 use crate::inventory::{inspect_container, GmpInventory, MapSummary};
 use crate::mesh::{
-    extract_mesh_with_projection, extract_mesh_with_projection_filtered, Gta2Projection, Mesh3D,
-    MeshFilter,
+    extract_mesh_with_projection, extract_mesh_with_projection_filtered, Bounds3, Gta2Projection,
+    Mesh3D, MeshFilter,
 };
 use crate::render3d::{render_mesh_with_mode_and_selection, OrbitCamera, RenderMode};
 use eframe::egui;
@@ -140,13 +140,8 @@ impl App {
 
         match LoadedMap::load(&path) {
             Ok(loaded) => {
-                let triangles = loaded.mesh.triangle_count();
-                let skipped = loaded.mesh.skipped_cells;
                 let mesh_bounds = loaded.mesh.bounds;
-                self.status = Some(format!(
-                    "Loaded {}. {triangles} triangle(s); {skipped} unresolved cell(s).",
-                    path.display()
-                ));
+                self.status = Some(format!("Loaded {}.", path.display()));
                 self.loaded = Some(loaded);
                 self.error = None;
                 self.camera.fit(mesh_bounds);
@@ -399,6 +394,15 @@ impl App {
             cell[2].clamp(0, 7),
         ];
         self.selected_cell = Some(cell);
+
+        let [x, y, z] = cell;
+        let x = x as f32;
+        let y = y as f32;
+        let z = z as f32;
+        self.camera.fit(Some(Bounds3 {
+            min: [x, y, z],
+            max: [x + 1.0, y + 1.0, z + 1.0],
+        }));
     }
 
     fn close_map(&mut self) {
@@ -419,7 +423,6 @@ impl App {
         let mut filter = self.filter;
         let original = filter;
 
-        ui.heading("Filters");
         ui.add(
             egui::Slider::new(&mut filter.x_min, 0..=255)
                 .text("X min")
@@ -474,40 +477,44 @@ impl App {
     }
 
     fn map_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Selected block");
-        if let Some(loaded) = &self.loaded {
-            if let Some(cell) = self.selected_cell {
-                render_cell_inspection(ui, &loaded.map, cell);
-                if ui.button("Clear selection").clicked() {
-                    self.selected_cell = None;
+        egui::CollapsingHeader::new("Selected block")
+            .default_open(true)
+            .show(ui, |ui| {
+                if let Some(loaded) = &self.loaded {
+                    if let Some(cell) = self.selected_cell {
+                        render_cell_inspection(ui, &loaded.map, cell);
+                        if ui.button("Clear selection").clicked() {
+                            self.selected_cell = None;
+                        }
+                    } else {
+                        render_cell_inspection_placeholder(ui);
+                        ui.small("Click a rendered block in the map.");
+                    }
+                } else {
+                    render_cell_inspection_placeholder(ui);
+                    ui.small("Open a map, then click a rendered block.");
                 }
-            } else {
-                render_cell_inspection_placeholder(ui);
-                ui.small("Click a rendered block in the map.");
-            }
-        } else {
-            render_cell_inspection_placeholder(ui);
-            ui.small("Open a map, then click a rendered block.");
-        }
+            });
 
-        ui.add_space(12.0);
-        ui.separator();
-        ui.heading("Controls");
-        ui.add_space(4.0);
-
-        if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
-        } else if let Some(status) = &self.status {
-            ui.small(status);
-        }
-
-        ui.add_space(12.0);
-        ui.separator();
-        self.render_filters(ui);
+        ui.add_space(8.0);
+        egui::CollapsingHeader::new("Filters")
+            .default_open(true)
+            .show(ui, |ui| self.render_filters(ui));
     }
 }
 
-fn render_map_info(ui: &mut egui::Ui, loaded: Option<&LoadedMap>) {
+fn render_mesh_stats(ui: &mut egui::Ui, mesh: &Mesh3D) {
+    ui.heading("Rendered mesh");
+    let stats = mesh.stats();
+    stat_row(ui, "Triangles", stats.triangles.to_string());
+    stat_row(ui, "Vertices", stats.vertices.to_string());
+    stat_row(ui, "Edges", stats.edges.to_string());
+    stat_row(ui, "Cells", stats.cells.to_string());
+    stat_row(ui, "Emitted cells", stats.blocks.to_string());
+    stat_row(ui, "Unresolved cells", mesh.skipped_cells.to_string());
+}
+
+fn render_map_info(ui: &mut egui::Ui, loaded: Option<&LoadedMap>, rendered_mesh: &Mesh3D) {
     let Some(loaded) = loaded else {
         ui.label("No map loaded.");
         ui.small("Open a PC GBMP or PlayStation CMAP GMP file.");
@@ -588,6 +595,9 @@ fn render_map_info(ui: &mut egui::Ui, loaded: Option<&LoadedMap>) {
             summary.nonzero_tile_face_words[4]
         ),
     );
+
+    ui.add_space(12.0);
+    render_mesh_stats(ui, rendered_mesh);
 
     ui.add_space(12.0);
     ui.heading("Other chunks");
@@ -733,19 +743,22 @@ impl App {
         self.show_go_to = open;
     }
 
+    fn viewport_title(&self) -> String {
+        if let Some(loaded) = &self.loaded {
+            return file_name(&loaded.path);
+        }
+        if let Some(path) = &self.loaded_path {
+            return file_name(path);
+        }
+        "No map loaded".to_string()
+    }
+
     fn viewport(&mut self, ui: &mut egui::Ui) {
         egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.heading("Mesh");
+                ui.heading(self.viewport_title());
                 if self.loaded.is_some() {
-                    let stats = self.rendered_mesh.stats();
                     let bounds = self.rendered_mesh.bounds;
-                    let skipped = self.rendered_mesh.skipped_cells;
-                    ui.separator();
-                    ui.small(format!(
-                        "{} triangles · {} vertices · {} edges · {skipped} unresolved cell(s)",
-                        stats.triangles, stats.vertices, stats.edges
-                    ));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("Reset").clicked() {
                             self.camera.reset();
@@ -764,6 +777,11 @@ impl App {
                     });
                 }
             });
+            if let Some(error) = &self.error {
+                ui.colored_label(egui::Color32::LIGHT_RED, error);
+            } else if let Some(status) = &self.status {
+                ui.small(status);
+            }
             ui.separator();
 
             self.sync_mesh_with_camera();
@@ -781,8 +799,6 @@ impl App {
                 if response.clicked() {
                     self.selected_cell = picked_cell;
                 }
-            } else if let Some(error) = &self.error {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
             } else {
                 ui.vertical_centered(|ui| {
                     ui.add_space(48.0);
@@ -815,7 +831,7 @@ impl eframe::App for App {
         #[cfg(not(target_os = "macos"))]
         egui::Panel::top("menu-bar").show(ui, |ui| self.menu_bar(ui));
 
-        egui::Panel::left("controls-panel")
+        egui::Panel::left("map-panel")
             .resizable(true)
             .default_size(360.0)
             .min_size(280.0)
@@ -832,7 +848,9 @@ impl eframe::App for App {
                 .default_width(460.0)
                 .default_height(650.0)
                 .vscroll(true)
-                .show(ui.ctx(), |ui| render_map_info(ui, self.loaded.as_ref()));
+                .show(ui.ctx(), |ui| {
+                    render_map_info(ui, self.loaded.as_ref(), &self.rendered_mesh);
+                });
             self.show_map_info = open;
         }
 

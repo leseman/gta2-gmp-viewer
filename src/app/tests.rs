@@ -132,10 +132,48 @@ fn menu_bar_renders_file_view_map_and_controls_remain_available() {
 }
 
 #[test]
+fn map_info_contains_rendered_mesh_statistics() {
+    let ctx = egui::Context::default();
+    let mut mesh = Mesh3D::default();
+    mesh.push_quad_in_cell(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ],
+        crate::mesh::FaceKind::Lid,
+        [1, 2, 3],
+    );
+    let mut first = ctx.run_ui(egui::RawInput::default(), |ui| render_mesh_stats(ui, &mesh));
+    first.textures_delta.clear();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| render_mesh_stats(ui, &mesh));
+    output.textures_delta.clear();
+
+    let mut rendered = String::new();
+    for clipped in &output.shapes {
+        collect_shape_text(&clipped.shape, &mut rendered);
+    }
+    for expected in [
+        "Rendered mesh",
+        "Triangles",
+        "Vertices",
+        "Edges",
+        "Cells",
+        "Unresolved cells",
+    ] {
+        assert!(rendered.contains(expected), "missing {expected}");
+    }
+    assert!(rendered.contains("Triangles\n2\n"), "{rendered}");
+    assert!(rendered.contains("Vertices\n4\n"), "{rendered}");
+    assert!(rendered.contains("Edges\n4\n"), "{rendered}");
+}
+
+#[test]
 fn map_info_renders_empty_and_populated_states_without_panic() {
     let ctx = egui::Context::default();
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        render_map_info(ui, None);
+        render_map_info(ui, None, &Mesh3D::default());
     });
     output.textures_delta.clear();
     assert!(!output.shapes.is_empty());
@@ -159,6 +197,15 @@ fn close_map_clears_loaded_rendered_error_state_and_camera() {
     assert!(app.error.is_none());
     assert!(app.path_input.is_empty());
     assert_eq!(app.camera, OrbitCamera::default());
+}
+
+#[test]
+fn viewport_title_uses_opened_file_name_instead_of_mesh() {
+    let mut app = App::new(None);
+    assert_eq!(app.viewport_title(), "No map loaded");
+    app.loaded_path = Some(PathBuf::from("/maps/wil.gmp"));
+    assert_eq!(app.viewport_title(), "wil.gmp");
+    assert_ne!(app.viewport_title(), "Mesh");
 }
 
 #[test]
@@ -192,6 +239,25 @@ fn edit_menu_contains_go_to() {
 }
 
 #[test]
+fn left_pane_sections_are_collapsible_and_controls_are_removed() {
+    let ctx = egui::Context::default();
+    let mut app = App::new(None);
+    let mut first = ctx.run_ui(egui::RawInput::default(), |ui| app.map_panel(ui));
+    first.textures_delta.clear();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.map_panel(ui));
+    output.textures_delta.clear();
+
+    let mut rendered = String::new();
+    for clipped in &output.shapes {
+        collect_shape_text(&clipped.shape, &mut rendered);
+    }
+    assert!(rendered.contains("Selected block"));
+    assert!(rendered.contains("Filters"));
+    assert!(!rendered.contains("Controls"));
+    assert!(!rendered.contains("Choose a GTA2 .GMP map; no game data is bundled."));
+}
+
+#[test]
 fn go_to_opens_dialog_with_current_cell_and_selects_clamped_cell() {
     let mut app = App::new(None);
     app.selected_cell = Some([3, 4, 5]);
@@ -203,6 +269,26 @@ fn go_to_opens_dialog_with_current_cell_and_selects_clamped_cell() {
     assert_eq!(app.selected_cell, Some([0, 255, 7]));
     app.select_cell([12, 34, 5]);
     assert_eq!(app.selected_cell, Some([12, 34, 5]));
+    assert_eq!(app.camera.target, [12.5, 34.5, 5.5]);
+
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+    for corner in [
+        [12.0, 34.0, 5.0],
+        [13.0, 34.0, 5.0],
+        [13.0, 35.0, 5.0],
+        [12.0, 35.0, 5.0],
+        [12.0, 34.0, 6.0],
+        [13.0, 34.0, 6.0],
+        [13.0, 35.0, 6.0],
+        [12.0, 35.0, 6.0],
+    ] {
+        let projected = crate::render3d::project_point(corner, &app.camera, rect).unwrap();
+        assert!(
+            rect.contains(projected.screen),
+            "cell corner {corner:?} projects outside viewport: {:?}",
+            projected.screen
+        );
+    }
 }
 
 #[test]

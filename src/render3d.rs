@@ -280,18 +280,6 @@ pub fn render_mesh_with_mode_and_selection(
         render_selection_highlight(&painter, rect, camera, cell);
     }
 
-    let stats = mesh.stats();
-    let heading = format!(
-        "{} triangles · {} edges · {} cells",
-        stats.triangles, stats.edges, stats.cells
-    );
-    painter.text(
-        rect.left_top() + egui::vec2(12.0, 12.0),
-        egui::Align2::LEFT_TOP,
-        heading,
-        egui::FontId::monospace(12.0),
-        egui::Color32::from_rgb(190, 200, 215),
-    );
     painter.text(
         rect.left_bottom() + egui::vec2(12.0, -12.0),
         egui::Align2::LEFT_BOTTOM,
