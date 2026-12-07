@@ -1,8 +1,10 @@
 //! Application state and egui scaffold.
 
 use crate::inventory::{inspect_container, GmpInventory, MapSummary};
+use crate::mesh::{extract_mesh_with_flat_camera, Mesh3D};
+use crate::render3d::{render_mesh, OrbitCamera};
 use eframe::egui;
-use gta2_rs::map::GmpMap;
+use gta2_rs::map::{face_flat, GmpMap};
 use std::path::{Path, PathBuf};
 
 /// A successfully read and parsed GMP file.
@@ -10,9 +12,13 @@ pub struct LoadedMap {
     pub path: PathBuf,
     pub inventory: GmpInventory,
     pub summary: MapSummary,
-    /// Retained for mesh extraction in the next implementation phase.
+    /// Original map retained for later accurate slope extraction.
     #[allow(dead_code)]
     pub map: GmpMap,
+    /// Cached renderer-independent mesh; not rebuilt every egui frame.
+    pub mesh: Mesh3D,
+    /// Camera x/y used for GTA2 `flat`-face culling in `mesh`.
+    mesh_flat_camera: [f32; 2],
 }
 
 impl LoadedMap {
@@ -28,12 +34,15 @@ impl LoadedMap {
         let map = gta2_rs::map::parse_gmp(data)
             .map_err(|error| format!("could not parse {}: {error}", path.display()))?;
         let summary = MapSummary::from_map(&map);
+        let mesh = extract_mesh_with_flat_camera(&map, 0.0, 0.0);
 
         Ok(Self {
             path,
             inventory,
             summary,
             map,
+            mesh,
+            mesh_flat_camera: [0.0, 0.0],
         })
     }
 }
@@ -44,6 +53,7 @@ pub struct App {
     loaded: Option<LoadedMap>,
     error: Option<String>,
     status: Option<String>,
+    camera: OrbitCamera,
 }
 
 impl App {
@@ -54,6 +64,7 @@ impl App {
             loaded: None,
             error: None,
             status: Some("Choose a GTA2 .GMP map; no game data is bundled.".to_string()),
+            camera: OrbitCamera::default(),
         };
         if let Some(path) = initial_path {
             app.load_path(path);
@@ -69,10 +80,16 @@ impl App {
 
         match LoadedMap::load(&path) {
             Ok(loaded) => {
-                let triangle_placeholder = "Mesh extraction has not been implemented in scaffold";
-                self.status = Some(format!("Loaded {}. {triangle_placeholder}", path.display()));
+                let triangles = loaded.mesh.triangle_count();
+                let skipped = loaded.mesh.skipped_cells;
+                let mesh_bounds = loaded.mesh.bounds;
+                self.status = Some(format!(
+                    "Loaded {}. {triangles} triangle(s); {skipped} special block(s) pending.",
+                    path.display()
+                ));
                 self.loaded = Some(loaded);
                 self.error = None;
+                self.camera.fit(mesh_bounds);
             }
             Err(error) => {
                 self.loaded = None;
@@ -272,18 +289,50 @@ impl App {
             });
     }
 
+    /// Rebuild only maps that need GTA2 `flat` culling, and only when the
+    /// camera x/y inputs changed. Orbiting in place keeps the cached mesh.
+    fn sync_mesh_with_camera(&mut self) {
+        let flat_camera = [self.camera.target[0], self.camera.target[1]];
+        let Some(loaded) = &mut self.loaded else {
+            return;
+        };
+        if loaded.mesh_flat_camera == flat_camera || !map_has_flat_faces(&loaded.map) {
+            return;
+        }
+        loaded.mesh = extract_mesh_with_flat_camera(&loaded.map, flat_camera[0], flat_camera[1]);
+        loaded.mesh_flat_camera = flat_camera;
+    }
+
     fn viewport(&mut self, ui: &mut egui::Ui) {
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.heading("Mesh");
+            ui.horizontal(|ui| {
+                ui.heading("Mesh");
+                if let Some(loaded) = &self.loaded {
+                    let stats = loaded.mesh.stats();
+                    let bounds = loaded.mesh.bounds;
+                    let skipped = loaded.mesh.skipped_cells;
+                    ui.separator();
+                    ui.small(format!(
+                        "{} triangles · {} vertices · {} edges · {skipped} special block(s) pending",
+                        stats.triangles, stats.vertices, stats.edges
+                    ));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Reset").clicked() {
+                            self.camera.reset();
+                            self.camera.fit(bounds);
+                        }
+                        if ui.button("Fit").clicked() {
+                            self.camera.fit(bounds);
+                        }
+                    });
+                }
+            });
             ui.separator();
+
+            self.sync_mesh_with_camera();
             if let Some(loaded) = &self.loaded {
-                ui.label(format!(
-                    "{} referenced blocks; {} occupied cells.",
-                    loaded.summary.referenced_blocks, loaded.summary.occupied_cells
-                ));
-                ui.add_space(12.0);
-                ui.label("Map parsed successfully.");
-                ui.label("Raw mesh extraction and 3D rendering are the next implementation phase.");
+                let mesh = &loaded.mesh;
+                render_mesh(ui, mesh, &mut self.camera);
             } else if let Some(error) = &self.error {
                 ui.colored_label(egui::Color32::LIGHT_RED, error);
             } else {
@@ -326,6 +375,15 @@ impl eframe::App for App {
 
         self.viewport(ui);
     }
+}
+
+fn map_has_flat_faces(map: &GmpMap) -> bool {
+    map.blocks.iter().any(|block| {
+        face_flat(block.left)
+            || face_flat(block.right)
+            || face_flat(block.top)
+            || face_flat(block.bottom)
+    })
 }
 
 fn stat_row(ui: &mut egui::Ui, label: &str, value: impl Into<String>) {

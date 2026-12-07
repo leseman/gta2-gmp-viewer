@@ -808,14 +808,18 @@ facts unless tied to a known local fixture.
 
 ### Phase 1 — simple full-block mesh and orbit viewer
 
-- [ ] `Mesh3D`, `Vertex`, triangle indices, bounds, stats.
-- [ ] Full-block emitter; only drawn-face inclusion or explicitly chosen
-      “all structure”; match `block_at` and column handling.
-- [ ] Emit full map or selected test cell; translate cells by `(x,y,z)`.
-- [ ] Simple `OrbitCamera`, projected wireframe, pan/zoom/orbit/reset/fit.
-- [ ] Synthetic one-block tests; render empty and populated views.
-- [ ] Verify one full block has 10 triangles; verify face order/sides.
-- [ ] Verify actual `wil.gmp` mesh is nonempty and stays correct on reload.
+- [x] `Mesh3D`, `Vertex3`, triangle indices, bounds, stats.
+- [x] Full-block emitter; match GTA2-RE drawn-face inclusion, `flat` source
+      checks and mirrored copies, `block_at` conventions and column handling.
+      Optional “all structure” remains later.
+- [x] Emit full map; translate cells by `(x,y,z)`.
+- [x] Simple `OrbitCamera`, projected wireframe, pan/zoom/orbit/reset/fit.
+- [x] Synthetic one-block tests; render empty and populated views.
+- [x] Verify one full block has 10 triangles; verify face order/sides.
+- [x] Verify actual `wil.gmp` mesh is nonempty and stays correct on reload.
+- [x] Cache mesh; rebuild `flat` maps only when camera x/y changes.
+- [x] Face colours; axes/grid; bounding box.
+- [x] Special slope/partial/diagonal blocks are counted, not drawn as cubes.
 
 ### Phase 2 — accurate GTA2 geometry
 

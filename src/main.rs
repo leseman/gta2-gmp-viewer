@@ -2,6 +2,8 @@
 
 mod app;
 mod inventory;
+mod mesh;
+mod render3d;
 
 use std::path::PathBuf;
 
