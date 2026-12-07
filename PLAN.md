@@ -814,6 +814,8 @@ facts unless tied to a known local fixture.
       Optional “all structure” remains later.
 - [x] Emit full map; translate cells by `(x,y,z)`.
 - [x] Simple `OrbitCamera`, projected wireframe, pan/zoom/orbit/reset/fit.
+- [x] Scroll and pinch zoom; `+`, `-`, and keyboard `+` / `-` (with `=` for
+      `+`); `+` / `-` buttons; arrow keys move the map.
 - [x] Synthetic one-block tests; render empty and populated views.
 - [x] Verify one full block has 10 triangles; verify face order/sides.
 - [x] Verify actual `wil.gmp` mesh is nonempty and stays correct on reload.

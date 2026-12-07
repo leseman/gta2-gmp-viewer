@@ -76,6 +76,22 @@ impl OrbitCamera {
         }
     }
 
+    /// Scale zoom by `factor`. `factor > 1` zooms in; `0 < factor < 1`
+    /// zooms out. Viewing distance is divided by `factor`.
+    pub fn zoom_by_factor(&mut self, factor: f32) {
+        if factor.is_finite() && factor > 0.0 {
+            self.distance = (self.distance / factor).clamp(0.05, 10_000.0);
+        }
+    }
+
+    pub fn zoom_in(&mut self) {
+        self.zoom_by_factor(1.2);
+    }
+
+    pub fn zoom_out(&mut self) {
+        self.zoom_by_factor(1.0 / 1.2);
+    }
+
     pub fn fit(&mut self, bounds: Option<Bounds3>) {
         let Some(bounds) = bounds else {
             self.target = [0.0; 3];
@@ -154,9 +170,57 @@ pub fn render_mesh(ui: &mut egui::Ui, mesh: &Mesh3D, camera: &mut OrbitCamera) -
     {
         camera.pan(drag);
     }
-    if response.hovered() {
+    if response.clicked() {
+        response.request_focus();
+    }
+
+    let viewport_active = response.hovered() || response.has_focus();
+    if viewport_active {
+        // Egui reports pinch gestures and ctrl/trackpad zoom as `zoom_delta`.
+        // Use it instead of also consuming scroll for the same gesture.
         let scroll_y = ui.input(|input| input.smooth_scroll_delta().y);
-        camera.zoom(scroll_y);
+        let zoom_delta = ui.input(|input| input.zoom_delta());
+        if zoom_delta.is_finite() && (zoom_delta - 1.0).abs() > f32::EPSILON {
+            camera.zoom_by_factor(zoom_delta);
+        } else {
+            camera.zoom(scroll_y);
+        }
+
+        // Arrow keys move the map in screen-space directions. `OrbitCamera::pan`
+        // takes drag-style deltas, so pressing an arrow moves the map that way.
+        const ARROW_STEP: f32 = 32.0;
+        let (left, right, up, down, zoom_in_key, zoom_out_key) = ui.input(|input| {
+            (
+                input.key_pressed(egui::Key::ArrowLeft),
+                input.key_pressed(egui::Key::ArrowRight),
+                input.key_pressed(egui::Key::ArrowUp),
+                input.key_pressed(egui::Key::ArrowDown),
+                input.key_pressed(egui::Key::Plus) || input.key_pressed(egui::Key::Equals),
+                input.key_pressed(egui::Key::Minus),
+            )
+        });
+        let mut arrow_delta = egui::Vec2::ZERO;
+        if left {
+            arrow_delta.x -= ARROW_STEP;
+        }
+        if right {
+            arrow_delta.x += ARROW_STEP;
+        }
+        if up {
+            arrow_delta.y -= ARROW_STEP;
+        }
+        if down {
+            arrow_delta.y += ARROW_STEP;
+        }
+        if arrow_delta != egui::Vec2::ZERO {
+            camera.pan(arrow_delta);
+        }
+        if zoom_in_key {
+            camera.zoom_in();
+        }
+        if zoom_out_key {
+            camera.zoom_out();
+        }
     }
     if response.double_clicked() {
         camera.fit(mesh.bounds);
@@ -192,7 +256,7 @@ pub fn render_mesh(ui: &mut egui::Ui, mesh: &Mesh3D, camera: &mut OrbitCamera) -
     painter.text(
         rect.left_bottom() + egui::vec2(12.0, -12.0),
         egui::Align2::LEFT_BOTTOM,
-        "Left drag orbit · right/middle drag pan · scroll zoom · double-click fit",
+        "Left drag orbit · right/middle drag pan · scroll/pinch zoom · +/- zoom · arrows move · double-click fit",
         egui::FontId::proportional(12.0),
         egui::Color32::from_rgb(140, 150, 165),
     );

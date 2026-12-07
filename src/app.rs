@@ -324,6 +324,21 @@ impl App {
                         if ui.button("Fit").clicked() {
                             self.camera.fit(bounds);
                         }
+                        // Right-to-left layout: insert in reverse visual order.
+                        if ui
+                            .button("+")
+                            .on_hover_text("Zoom in")
+                            .clicked()
+                        {
+                            self.camera.zoom_in();
+                        }
+                        if ui
+                            .button("-")
+                            .on_hover_text("Zoom out")
+                            .clicked()
+                        {
+                            self.camera.zoom_out();
+                        }
                     });
                 }
             });

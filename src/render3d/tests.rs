@@ -96,6 +96,95 @@ fn camera_fit_reset_orbit_pan_zoom_and_empty_bounds() {
 }
 
 #[test]
+fn zoom_buttons_and_zoom_by_factor() {
+    let mut camera = camera();
+    let original = camera.distance;
+
+    camera.zoom_in();
+    assert!(camera.distance < original);
+    camera.zoom_out();
+    assert!((camera.distance - original).abs() < 1e-4);
+
+    let before_factor = camera.distance;
+    camera.zoom_by_factor(2.0);
+    assert!((camera.distance - before_factor * 0.5).abs() < 1e-4);
+    camera.zoom_by_factor(0.5);
+    assert!((camera.distance - before_factor).abs() < 1e-3);
+
+    let stable = camera.distance;
+    camera.zoom_by_factor(0.0);
+    camera.zoom_by_factor(-1.0);
+    camera.zoom_by_factor(f32::NAN);
+    camera.zoom_by_factor(f32::INFINITY);
+    assert_eq!(camera.distance, stable);
+}
+
+fn key_event(key: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+fn render_with_events(mesh: &Mesh3D, events: Vec<egui::Event>) -> OrbitCamera {
+    let ctx = egui::Context::default();
+    let mut camera = camera();
+
+    // Establish hover in an earlier frame, then send this frame's key/gesture.
+    let mut hover_raw = egui::RawInput::default();
+    hover_raw
+        .events
+        .push(egui::Event::PointerMoved(egui::pos2(10.0, 10.0)));
+    let mut hover_output = ctx.run_ui(hover_raw, |ui| {
+        render_mesh(ui, mesh, &mut camera);
+    });
+    hover_output.textures_delta.clear();
+
+    let mut raw = egui::RawInput::default();
+    raw.events
+        .push(egui::Event::PointerMoved(egui::pos2(10.0, 10.0)));
+    raw.events.extend(events);
+    let mut output = ctx.run_ui(raw, |ui| {
+        render_mesh(ui, mesh, &mut camera);
+    });
+    output.textures_delta.clear();
+    camera
+}
+
+#[test]
+fn arrow_keys_move_map_and_pinch_and_plus_minus_zoom() {
+    let mesh = Mesh3D::default();
+
+    let original = camera().target;
+    let moved_right = render_with_events(&mesh, vec![key_event(egui::Key::ArrowRight)]).target;
+    assert!((moved_right[0] - original[0]).abs() + (moved_right[1] - original[1]).abs() > 0.001);
+
+    let moved_left = render_with_events(&mesh, vec![key_event(egui::Key::ArrowLeft)]).target;
+    assert!((moved_left[0] - original[0]).abs() + (moved_left[1] - original[1]).abs() > 0.001);
+
+    let moved_up = render_with_events(&mesh, vec![key_event(egui::Key::ArrowUp)]).target;
+    let moved_down = render_with_events(&mesh, vec![key_event(egui::Key::ArrowDown)]).target;
+    assert!(moved_up != moved_down);
+
+    let original_distance = camera().distance;
+    let pinch_in = render_with_events(&mesh, vec![egui::Event::Zoom(1.2)]).distance;
+    assert!(pinch_in < original_distance);
+    let pinch_out = render_with_events(&mesh, vec![egui::Event::Zoom(0.8)]).distance;
+    assert!(pinch_out > original_distance);
+
+    let key_zoom_in = render_with_events(&mesh, vec![key_event(egui::Key::Plus)]).distance;
+    let key_zoom_out = render_with_events(&mesh, vec![key_event(egui::Key::Minus)]).distance;
+    assert!(key_zoom_in < original_distance);
+    assert!(key_zoom_out > original_distance);
+
+    let equals_zoom_in = render_with_events(&mesh, vec![key_event(egui::Key::Equals)]).distance;
+    assert!(equals_zoom_in < original_distance);
+}
+
+#[test]
 fn render_empty_and_populated_meshes_without_panic() {
     let empty_output = render(&Mesh3D::default());
     assert!(!empty_output.shapes.is_empty()); // viewport + instructions

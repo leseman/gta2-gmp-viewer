@@ -2,7 +2,8 @@
 
 A standalone, read-only viewer for GTA2 `.GMP` map files. The first iteration
 renders cached 3D wireframe mesh for ordinary full blocks, with orbit, pan,
-zoom, reset, fit, face colours, grid/axes, bounding box, and map inventory.
+scroll/pinch zoom, `+` / `-`, reset, fit, arrow-key movement, face colours,
+grid/axes, bounding box, and map inventory.
 
 GTA2 `flat` full-block face rules are matched. Accurate sloped, diagonal,
 triangular, and partial blocks are reported as pending rather than approximated
