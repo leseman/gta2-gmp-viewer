@@ -121,6 +121,7 @@ fn malformed_dmap_references_do_not_crash_loading() {
     let _ = LoadedMap::from_bytes(PathBuf::from("unusual-dmap.gmp"), &data);
 }
 
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn menu_bar_renders_file_view_map_and_controls_remain_available() {
     let ctx = egui::Context::default();

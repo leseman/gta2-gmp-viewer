@@ -10,10 +10,13 @@ Menu bar:
 
 - **File:** Open map, Close map, Reload map
 - **View:** Zoom in, Zoom out, Fit, Reset
-- **Map:** Container, block, slope, zone, chunk, and format inventory
+- **Map:** **Show map info**
 
-Render and Filters remain in the sidebar; additional data can move into menus
-in later releases.
+On macOS these are **native system menus**; other platforms retain the
+in-window egui menu bar. **Show map info** opens a scrollable window containing
+container, block, slope, zone, chunk, and format inventory. macOS accelerators
+include Cmd-O, Cmd-W, Cmd-R, Cmd +/-, Cmd-0/1, and Cmd-I. Render and Filters
+remain in the sidebar; additional data can move into menus in later releases.
 
 **PlayStation 1 GMP support:** auto-detect `CMAP`-only PS1 maps; decode complete
 and lid-only blocks, `0x8000` partial ids, PS1 padding, column remapping,

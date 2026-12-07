@@ -84,6 +84,9 @@ pub struct App {
     filter: MeshFilter,
     rendered_mesh: Mesh3D,
     rendered_mesh_dirty: bool,
+    show_map_info: bool,
+    #[cfg(target_os = "macos")]
+    native_menu: Option<crate::native_menu::NativeMenu>,
 }
 
 impl App {
@@ -99,7 +102,17 @@ impl App {
             filter: MeshFilter::default(),
             rendered_mesh: Mesh3D::default(),
             rendered_mesh_dirty: false,
+            show_map_info: false,
+            #[cfg(target_os = "macos")]
+            native_menu: None,
         };
+        #[cfg(target_os = "macos")]
+        if !cfg!(test) {
+            match crate::native_menu::NativeMenu::install() {
+                Ok(menu) => app.native_menu = Some(menu),
+                Err(error) => app.error = Some(format!("could not create native menu: {error}")),
+            }
+        }
         if let Some(path) = initial_path {
             app.load_path(path);
         }
@@ -171,6 +184,7 @@ impl App {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn menu_bar(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.heading("GTA2 GMP Viewer");
@@ -238,12 +252,45 @@ impl App {
             });
 
             ui.menu_button("Map", |ui| {
-                ui.set_min_width(420.0);
-                egui::ScrollArea::vertical()
-                    .max_height(620.0)
-                    .show(ui, |ui| render_map_info(ui, self.loaded.as_ref()));
+                if ui.button("Show map info").clicked() {
+                    self.show_map_info = true;
+                    ui.close();
+                }
             });
         });
+    }
+
+    #[cfg(target_os = "macos")]
+    fn handle_native_menu(&mut self) {
+        let Some(menu) = &self.native_menu else {
+            return;
+        };
+        let actions = menu.drain_actions();
+        for action in actions {
+            match action {
+                crate::native_menu::NativeMenuAction::OpenMap => self.browse_for_file(),
+                crate::native_menu::NativeMenuAction::CloseMap => self.close_map(),
+                crate::native_menu::NativeMenuAction::ReloadMap => self.reload(),
+                crate::native_menu::NativeMenuAction::ZoomIn => self.camera.zoom_in(),
+                crate::native_menu::NativeMenuAction::ZoomOut => self.camera.zoom_out(),
+                crate::native_menu::NativeMenuAction::Fit => {
+                    let bounds = self
+                        .rendered_mesh
+                        .bounds
+                        .or_else(|| self.loaded.as_ref().and_then(|loaded| loaded.mesh.bounds));
+                    self.camera.fit(bounds);
+                }
+                crate::native_menu::NativeMenuAction::Reset => {
+                    let bounds = self
+                        .rendered_mesh
+                        .bounds
+                        .or_else(|| self.loaded.as_ref().and_then(|loaded| loaded.mesh.bounds));
+                    self.camera.reset();
+                    self.camera.fit(bounds);
+                }
+                crate::native_menu::NativeMenuAction::ShowMapInfo => self.show_map_info = true,
+            }
+        }
     }
 
     fn close_map(&mut self) {
@@ -255,6 +302,7 @@ impl App {
         self.status = Some("Choose a GTA2 .GMP map; no game data is bundled.".to_string());
         self.path_input.clear();
         self.camera = OrbitCamera::default();
+        self.show_map_info = false;
     }
 
     fn render_mode_controls(&mut self, ui: &mut egui::Ui) {
@@ -615,6 +663,9 @@ impl App {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "macos")]
+        self.handle_native_menu();
+
         let dropped = ctx.input(|input| {
             input
                 .raw
@@ -628,6 +679,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(not(target_os = "macos"))]
         egui::Panel::top("menu-bar").show(ui, |ui| self.menu_bar(ui));
 
         egui::Panel::left("controls-panel")
@@ -639,6 +691,17 @@ impl eframe::App for App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| self.map_panel(ui));
             });
+
+        if self.show_map_info {
+            let mut open = self.show_map_info;
+            egui::Window::new("Map Info")
+                .open(&mut open)
+                .default_width(460.0)
+                .default_height(650.0)
+                .vscroll(true)
+                .show(ui.ctx(), |ui| render_map_info(ui, self.loaded.as_ref()));
+            self.show_map_info = open;
+        }
 
         self.viewport(ui);
     }
