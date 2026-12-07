@@ -288,3 +288,74 @@ fn every_face_has_a_colour() {
         assert!(!face.label().is_empty());
     }
 }
+
+#[test]
+fn selection_highlight_outlines_the_picked_source_cell() {
+    let edges = selection_edges([3, 4, 5]);
+    assert_eq!(edges.len(), 12);
+    assert!(edges.iter().flatten().all(|point| point[0] >= 3.0));
+    assert!(edges.contains(&[[3.0, 4.0, 5.0], [4.0, 4.0, 5.0]]));
+    assert!(edges.contains(&[[3.0, 4.0, 5.0], [3.0, 4.0, 6.0]]));
+}
+
+#[test]
+fn pick_cell_prefers_nearest_rendered_source_cell_when_triangles_overlap() {
+    let rect = rect();
+    let camera = camera();
+    let eye = camera.eye();
+    let (right, up, forward) = camera.basis();
+    let view_to_world = |point: Point3| {
+        [
+            eye[0] + right[0] * point[0] + up[0] * point[1] + forward[0] * point[2],
+            eye[1] + right[1] * point[0] + up[1] * point[1] + forward[1] * point[2],
+            eye[2] + right[2] * point[0] + up[2] * point[1] + forward[2] * point[2],
+        ]
+    };
+    let view_triangle = |z: f32| {
+        [
+            [-0.1 * z, -0.1 * z, z],
+            [0.1 * z, -0.1 * z, z],
+            [0.0, 0.1 * z, z],
+        ]
+    };
+    let world_triangle = |z: f32| view_triangle(z).map(view_to_world);
+    let far_cell = [2, 2, 2];
+    let near_cell = [1, 1, 1];
+    let mut mesh = Mesh3D::default();
+    mesh.push_tri_in_cell(world_triangle(2.0), FaceKind::Lid, far_cell);
+    mesh.push_tri_in_cell(world_triangle(1.0), FaceKind::Lid, near_cell);
+
+    assert_eq!(
+        pick_cell(&mesh, &camera, rect, rect.center()),
+        Some(near_cell)
+    );
+}
+
+#[test]
+fn pick_cell_returns_rendered_source_cell_or_none() {
+    let rect = rect();
+    let mut camera = camera();
+    camera.target = [0.5, 0.5, 0.0];
+    camera.distance = 3.0;
+    camera.yaw = 0.0;
+    camera.pitch = 1.5;
+
+    let mut mesh = Mesh3D::default();
+    mesh.push_quad_in_cell(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ],
+        FaceKind::Lid,
+        [3, 4, 5],
+    );
+
+    let screen = project_point([0.5, 0.5, 0.0], &camera, rect)
+        .unwrap()
+        .screen;
+    assert_eq!(pick_cell(&mesh, &camera, rect, screen), Some([3, 4, 5]));
+    assert_eq!(pick_cell(&mesh, &camera, rect, egui::pos2(1.0, 1.0)), None);
+    assert_eq!(pick_cell(&Mesh3D::default(), &camera, rect, screen), None);
+}

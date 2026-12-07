@@ -173,6 +173,11 @@ pub struct Mesh3D {
     pub vertices: Vec<Vertex3>,
     pub indices: Vec<u32>,
     pub triangle_faces: Vec<FaceKind>,
+    /// Source `(x,y,z)` cell for each output triangle.
+    pub triangle_cells: Vec<[i32; 3]>,
+    /// Cell currently being emitted; used by accurate slope emitters.
+    #[doc(hidden)]
+    pub current_cell: Option<[i32; 3]>,
     pub edges: Vec<MeshEdge>,
     pub bounds: Option<Bounds3>,
     /// Occupied cells considered by this extraction.
@@ -209,6 +214,11 @@ impl Mesh3D {
     /// perimeter wireframe edges are retained; the renderer need not invent a
     /// triangulation.
     pub fn push_quad(&mut self, world: [Point3; 4], face: FaceKind) {
+        let cell = self.current_cell.unwrap_or([0; 3]);
+        self.push_quad_in_cell(world, face, cell);
+    }
+
+    pub fn push_quad_in_cell(&mut self, world: [Point3; 4], face: FaceKind, cell: [i32; 3]) {
         let base = self.vertices.len() as u32;
         for point in world {
             self.push_vertex_point(point);
@@ -216,6 +226,7 @@ impl Mesh3D {
         let triangles = Self::quad_triangle_indices(base);
         self.indices.extend(triangles);
         self.triangle_faces.extend([face, face]);
+        self.triangle_cells.extend([cell, cell]);
         self.edges.extend([
             MeshEdge {
                 a: world[0],
@@ -243,12 +254,18 @@ impl Mesh3D {
     /// Add one explicit triangle.
     #[allow(dead_code)] // Used by accurate diagonal/triangular slope extraction.
     pub fn push_tri(&mut self, world: [Point3; 3], face: FaceKind) {
+        let cell = self.current_cell.unwrap_or([0; 3]);
+        self.push_tri_in_cell(world, face, cell);
+    }
+
+    pub fn push_tri_in_cell(&mut self, world: [Point3; 3], face: FaceKind, cell: [i32; 3]) {
         let base = self.vertices.len() as u32;
         for point in world {
             self.push_vertex_point(point);
         }
         self.indices.extend([base, base + 1, base + 2]);
         self.triangle_faces.push(face);
+        self.triangle_cells.push(cell);
         self.edges.extend([
             MeshEdge {
                 a: world[0],

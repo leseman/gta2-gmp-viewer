@@ -148,12 +148,14 @@ fn close_map_clears_loaded_rendered_error_state_and_camera() {
     app.path_input = "example.gmp".to_string();
     app.error = Some("error".to_string());
     app.rendered_mesh_dirty = true;
+    app.selected_cell = Some([1, 2, 3]);
     app.close_map();
 
     assert!(app.loaded.is_none());
     assert!(app.loaded_path.is_none());
     assert!(app.rendered_mesh.bounds.is_none());
     assert!(!app.rendered_mesh_dirty);
+    assert!(app.selected_cell.is_none());
     assert!(app.error.is_none());
     assert!(app.path_input.is_empty());
     assert_eq!(app.camera, OrbitCamera::default());
@@ -171,4 +173,121 @@ fn view_menu_and_viewport_share_zoom_reset_fit_scaling() {
     app.camera.reset();
     app.camera.fit(None);
     assert!(app.camera.distance.is_finite());
+}
+
+#[test]
+fn loading_a_map_clears_selection() {
+    let mut app = App::new(None);
+    app.selected_cell = Some([1, 2, 3]);
+    app.load_path(PathBuf::from("not-a-real-map.gmp"));
+    assert!(app.selected_cell.is_none());
+}
+
+#[test]
+fn recent_labels_are_numbered_file_names_with_full_path_hover_separately() {
+    assert_eq!(
+        recent_label(Path::new("/maps/wil.gmp"), 0),
+        "1. wil.gmp".to_string()
+    );
+    assert_eq!(
+        recent_label(Path::new("/maps/ste.gmp"), 1),
+        "2. ste.gmp".to_string()
+    );
+}
+
+#[test]
+fn recent_maps_are_mru_deduplicated_and_limited_to_three() {
+    let mut app = App::new(None);
+    let a = PathBuf::from("a.gmp");
+    let b = PathBuf::from("b.gmp");
+    let c = PathBuf::from("c.gmp");
+    let d = PathBuf::from("d.gmp");
+    app.remember_recent(a.clone());
+    app.remember_recent(b.clone());
+    app.remember_recent(c.clone());
+    app.remember_recent(d.clone());
+    assert_eq!(app.recent_paths.len(), 3);
+    assert_eq!(app.recent_paths[0], d);
+    assert!(!app.recent_paths.contains(&a));
+    app.remember_recent(b.clone());
+    assert_eq!(app.recent_paths[0], b);
+    assert_eq!(app.recent_paths.iter().filter(|p| **p == b).count(), 1);
+    assert_eq!(app.recent_paths.len(), 3);
+}
+
+#[test]
+fn selected_block_inspection_has_positions_and_slope_type() {
+    let ctx = egui::Context::default();
+    let mut map = GmpMap {
+        base: vec![[0; 256]; 256],
+        columns: vec![None; 256 * 256],
+        blocks: vec![
+            gta2_rs::map::BlockInfo {
+                left: 0,
+                right: 0,
+                top: 0,
+                bottom: 0,
+                lid: 0,
+                arrows: 0,
+                slope_type: 0,
+            },
+            gta2_rs::map::BlockInfo {
+                left: 0,
+                right: 0,
+                top: 0,
+                bottom: 0,
+                lid: 1,
+                arrows: 0,
+                slope_type: (45 << 2) | 1,
+            },
+        ],
+        lights: Vec::new(),
+        tile_animations: Vec::new(),
+        map_objects: Vec::new(),
+        zones: Vec::new(),
+        zone_info_indices: Vec::new(),
+        zone_infos: Vec::new(),
+    };
+    map.columns[256 + 1] = Some(gta2_rs::map::Column {
+        height: 1,
+        offset: 0,
+        block_ids: vec![1],
+    });
+
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        render_cell_inspection(ui, &map, [1, 1, 0]);
+    });
+    output.textures_delta.clear();
+
+    let mut rendered = String::new();
+    for clipped in &output.shapes {
+        collect_shape_text(&clipped.shape, &mut rendered);
+    }
+    for expected in ["X pos", "Y pos", "Z pos", "Slope type", "diagonal wall"] {
+        assert!(rendered.contains(expected), "missing {expected}");
+    }
+    for (label, value) in [
+        ("X pos", "1"),
+        ("Y pos", "1"),
+        ("Z pos", "0"),
+        ("Slope type", "181"),
+    ] {
+        let row = format!("{label}\n{value}\n");
+        assert!(rendered.contains(&row), "missing value row {row:?}");
+    }
+}
+
+fn collect_shape_text(shape: &egui::Shape, output: &mut String) {
+    match shape {
+        egui::Shape::Text(text) => {
+            output.push_str(text.galley.text());
+            output.push('\n');
+        }
+        egui::Shape::Vec(shapes) => {
+            for shape in shapes {
+                collect_shape_text(shape, output);
+            }
+        }
+        _ => {}
+    }
 }

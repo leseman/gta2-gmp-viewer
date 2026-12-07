@@ -57,6 +57,8 @@ pub fn engine_angle(dx: f32, dy: f32) -> f32 {
 
 /// Emit one GTA2 block in GTA2-RE face order.
 pub fn emit_block(mesh: &mut Mesh3D, block: &BlockInfo, cell: Point3, projection: Gta2Projection) {
+    let source_cell = [cell[0] as i32, cell[1] as i32, cell[2] as i32];
+    mesh.current_cell = Some(source_cell);
     let slope_idx = usize::from(block.slope_type >> 2);
     match slope_idx {
         45..=48 => emit_diagonal_wall(mesh, block, cell, slope_idx, projection),

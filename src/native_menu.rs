@@ -1,36 +1,48 @@
 //! Native macOS menu bar.
 //!
-//! Rendering/filters remain in egui. Native menus dispatch the same actions as
-//! the in-window fallback; **Map → Show map info** opens the existing renderer.
+//! Filters remain in egui. Native menus dispatch the same actions as the
+//! in-window fallback; **Map → Show map info** opens the existing renderer.
 
 #![cfg(target_os = "macos")]
 
 use muda::{
     accelerator::{Accelerator, Code, Modifiers},
-    Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu,
+    CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeMenuAction {
     OpenMap,
+    OpenRecent(usize),
+    ClearRecent,
     CloseMap,
     ReloadMap,
     ZoomIn,
     ZoomOut,
     Fit,
     Reset,
+    RenderWireframe,
+    RenderSolid,
     ShowMapInfo,
 }
 
 pub struct NativeMenu {
     _menu: Menu,
     open_map: MenuId,
+    open_recent: [MenuId; 3],
+    open_recent_items: [MenuItem; 3],
+    clear_recent: MenuId,
+    clear_recent_item: MenuItem,
     close_map: MenuId,
     reload_map: MenuId,
     zoom_in: MenuId,
     zoom_out: MenuId,
     fit: MenuId,
     reset: MenuId,
+    render_wireframe: MenuId,
+    render_wireframe_item: CheckMenuItem,
+    render_solid: MenuId,
+    render_solid_item: CheckMenuItem,
     show_map_info: MenuId,
 }
 
@@ -82,6 +94,53 @@ impl NativeMenu {
         let reset_id = reset.id().clone();
         let show_map_info_id = show_map_info.id().clone();
 
+        let recent_items = [
+            MenuItem::new("Recent 1", false, None),
+            MenuItem::new("Recent 2", false, None),
+            MenuItem::new("Recent 3", false, None),
+        ];
+        let recent_ids = [
+            recent_items[0].id().clone(),
+            recent_items[1].id().clone(),
+            recent_items[2].id().clone(),
+        ];
+        let clear_recent = MenuItem::new("Clear recent", false, None);
+        let clear_recent_id = clear_recent.id().clone();
+        let recent_separator = PredefinedMenuItem::separator();
+        let open_recent = Submenu::with_items(
+            "Open recent",
+            true,
+            &[
+                &recent_items[0],
+                &recent_items[1],
+                &recent_items[2],
+                &recent_separator,
+                &clear_recent,
+            ],
+        )
+        .map_err(|error| format!("could not create Open recent menu: {error}"))?;
+
+        let render_wireframe_item = CheckMenuItem::new(
+            crate::render3d::RenderMode::Wireframe.label(),
+            true,
+            true,
+            None,
+        );
+        let render_solid_item = CheckMenuItem::new(
+            crate::render3d::RenderMode::Solid.label(),
+            true,
+            false,
+            None,
+        );
+        let render_wireframe_id = render_wireframe_item.id().clone();
+        let render_solid_id = render_solid_item.id().clone();
+        let render_menu = Submenu::with_items(
+            "Render",
+            true,
+            &[&render_wireframe_item, &render_solid_item],
+        )
+        .map_err(|error| format!("could not create Render menu: {error}"))?;
+
         let app_menu = Submenu::with_items(
             "GTA2 GMP Viewer",
             true,
@@ -101,6 +160,7 @@ impl NativeMenu {
             true,
             &[
                 &open_map,
+                &open_recent,
                 &PredefinedMenuItem::separator(),
                 &close_map,
                 &reload_map,
@@ -116,6 +176,8 @@ impl NativeMenu {
                 &PredefinedMenuItem::separator(),
                 &fit,
                 &reset,
+                &PredefinedMenuItem::separator(),
+                &render_menu,
             ],
         )
         .map_err(|error| format!("could not create View menu: {error}"))?;
@@ -130,14 +192,42 @@ impl NativeMenu {
         Ok(Self {
             _menu: menu,
             open_map: open_map_id,
+            open_recent: recent_ids,
+            open_recent_items: recent_items,
+            clear_recent: clear_recent_id,
+            clear_recent_item: clear_recent,
             close_map: close_map_id,
             reload_map: reload_map_id,
             zoom_in: zoom_in_id,
             zoom_out: zoom_out_id,
             fit: fit_id,
             reset: reset_id,
+            render_wireframe: render_wireframe_id,
+            render_wireframe_item,
+            render_solid: render_solid_id,
+            render_solid_item,
             show_map_info: show_map_info_id,
         })
+    }
+
+    pub fn set_recent(&self, recent: &[std::path::PathBuf]) {
+        for (index, item) in self.open_recent_items.iter().enumerate() {
+            if let Some(path) = recent.get(index) {
+                item.set_text(crate::app::recent_label(path, index));
+                item.set_enabled(true);
+            } else {
+                item.set_text(format!("Recent {}", index + 1));
+                item.set_enabled(false);
+            }
+        }
+        self.clear_recent_item.set_enabled(!recent.is_empty());
+    }
+
+    pub fn set_render_mode(&self, mode: crate::render3d::RenderMode) {
+        self.render_wireframe_item
+            .set_checked(mode == crate::render3d::RenderMode::Wireframe);
+        self.render_solid_item
+            .set_checked(mode == crate::render3d::RenderMode::Solid);
     }
 
     pub fn drain_actions(&self) -> Vec<NativeMenuAction> {
@@ -146,6 +236,10 @@ impl NativeMenu {
         while let Ok(event) = receiver.try_recv() {
             let action = if event.id == self.open_map {
                 NativeMenuAction::OpenMap
+            } else if let Some(index) = self.open_recent.iter().position(|id| *id == event.id) {
+                NativeMenuAction::OpenRecent(index)
+            } else if event.id == self.clear_recent {
+                NativeMenuAction::ClearRecent
             } else if event.id == self.close_map {
                 NativeMenuAction::CloseMap
             } else if event.id == self.reload_map {
@@ -158,6 +252,10 @@ impl NativeMenu {
                 NativeMenuAction::Fit
             } else if event.id == self.reset {
                 NativeMenuAction::Reset
+            } else if event.id == self.render_wireframe {
+                NativeMenuAction::RenderWireframe
+            } else if event.id == self.render_solid {
+                NativeMenuAction::RenderSolid
             } else if event.id == self.show_map_info {
                 NativeMenuAction::ShowMapInfo
             } else {

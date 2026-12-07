@@ -5,7 +5,7 @@ use crate::mesh::{
     extract_mesh_with_projection, extract_mesh_with_projection_filtered, Gta2Projection, Mesh3D,
     MeshFilter,
 };
-use crate::render3d::{render_mesh_with_mode, OrbitCamera, RenderMode};
+use crate::render3d::{render_mesh_with_mode_and_selection, OrbitCamera, RenderMode};
 use eframe::egui;
 use gta2_rs::map::{face_flat, GmpMap};
 use std::path::{Path, PathBuf};
@@ -84,6 +84,8 @@ pub struct App {
     filter: MeshFilter,
     rendered_mesh: Mesh3D,
     rendered_mesh_dirty: bool,
+    recent_paths: Vec<PathBuf>,
+    selected_cell: Option<[i32; 3]>,
     show_map_info: bool,
     #[cfg(target_os = "macos")]
     native_menu: Option<crate::native_menu::NativeMenu>,
@@ -102,6 +104,8 @@ impl App {
             filter: MeshFilter::default(),
             rendered_mesh: Mesh3D::default(),
             rendered_mesh_dirty: false,
+            recent_paths: Vec::new(),
+            selected_cell: None,
             show_map_info: false,
             #[cfg(target_os = "macos")]
             native_menu: None,
@@ -122,6 +126,7 @@ impl App {
     pub fn load_path(&mut self, path: PathBuf) {
         self.path_input = path.to_string_lossy().into_owned();
         self.loaded_path = Some(path.clone());
+        self.selected_cell = None;
         self.error = None;
         self.status = Some(format!("Loading {}…", path.display()));
 
@@ -138,6 +143,7 @@ impl App {
                 self.error = None;
                 self.camera.fit(mesh_bounds);
                 self.rebuild_rendered_mesh();
+                self.remember_recent(path.clone());
             }
             Err(error) => {
                 self.loaded = None;
@@ -146,6 +152,16 @@ impl App {
                 self.loaded_path = Some(path);
             }
         }
+    }
+
+    fn remember_recent(&mut self, path: PathBuf) {
+        let path = match std::fs::canonicalize(&path) {
+            Ok(path) => path,
+            Err(_) => path,
+        };
+        self.recent_paths.retain(|old| *old != path);
+        self.recent_paths.insert(0, path);
+        self.recent_paths.truncate(3);
     }
 
     fn reload(&mut self) {
@@ -195,6 +211,30 @@ impl App {
                     self.browse_for_file();
                     ui.close();
                 }
+                ui.menu_button("Open recent", |ui| {
+                    if self.recent_paths.is_empty() {
+                        ui.add_enabled(false, egui::Button::new("No recent maps"));
+                    }
+                    let recent = self.recent_paths.clone();
+                    for (index, path) in recent.iter().take(3).enumerate() {
+                        let label = recent_label(path, index);
+                        if ui
+                            .button(label)
+                            .on_hover_text(path.display().to_string())
+                            .clicked()
+                        {
+                            self.load_path(path.clone());
+                            ui.close();
+                        }
+                    }
+                    if !recent.is_empty() {
+                        ui.separator();
+                        if ui.button("Clear recent").clicked() {
+                            self.recent_paths.clear();
+                            ui.close();
+                        }
+                    }
+                });
                 if ui
                     .add_enabled(self.loaded.is_some(), egui::Button::new("Close map"))
                     .clicked()
@@ -249,6 +289,19 @@ impl App {
                     self.camera.fit(bounds);
                     ui.close();
                 }
+                ui.separator();
+                ui.menu_button("Render", |ui| {
+                    ui.radio_value(
+                        &mut self.render_mode,
+                        RenderMode::Wireframe,
+                        RenderMode::Wireframe.label(),
+                    );
+                    ui.radio_value(
+                        &mut self.render_mode,
+                        RenderMode::Solid,
+                        RenderMode::Solid.label(),
+                    );
+                });
             });
 
             ui.menu_button("Map", |ui| {
@@ -265,10 +318,18 @@ impl App {
         let Some(menu) = &self.native_menu else {
             return;
         };
+        menu.set_recent(&self.recent_paths);
+        menu.set_render_mode(self.render_mode);
         let actions = menu.drain_actions();
         for action in actions {
             match action {
                 crate::native_menu::NativeMenuAction::OpenMap => self.browse_for_file(),
+                crate::native_menu::NativeMenuAction::OpenRecent(index) => {
+                    if let Some(path) = self.recent_paths.get(index).cloned() {
+                        self.load_path(path);
+                    }
+                }
+                crate::native_menu::NativeMenuAction::ClearRecent => self.recent_paths.clear(),
                 crate::native_menu::NativeMenuAction::CloseMap => self.close_map(),
                 crate::native_menu::NativeMenuAction::ReloadMap => self.reload(),
                 crate::native_menu::NativeMenuAction::ZoomIn => self.camera.zoom_in(),
@@ -288,6 +349,12 @@ impl App {
                     self.camera.reset();
                     self.camera.fit(bounds);
                 }
+                crate::native_menu::NativeMenuAction::RenderWireframe => {
+                    self.render_mode = RenderMode::Wireframe;
+                }
+                crate::native_menu::NativeMenuAction::RenderSolid => {
+                    self.render_mode = RenderMode::Solid;
+                }
                 crate::native_menu::NativeMenuAction::ShowMapInfo => self.show_map_info = true,
             }
         }
@@ -301,30 +368,9 @@ impl App {
         self.error = None;
         self.status = Some("Choose a GTA2 .GMP map; no game data is bundled.".to_string());
         self.path_input.clear();
+        self.selected_cell = None;
         self.camera = OrbitCamera::default();
         self.show_map_info = false;
-    }
-
-    fn render_mode_controls(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Render");
-        ui.horizontal(|ui| {
-            ui.radio_value(
-                &mut self.render_mode,
-                RenderMode::Wireframe,
-                RenderMode::Wireframe.label(),
-            );
-            ui.radio_value(
-                &mut self.render_mode,
-                RenderMode::Solid,
-                RenderMode::Solid.label(),
-            );
-        });
-        ui.small(match self.render_mode {
-            RenderMode::Wireframe => "Accurate triangulated mesh edges.",
-            RenderMode::Solid => {
-                "Flat shaded; back-to-front painter order; near clipping; no GPU depth."
-            }
-        });
     }
 
     fn render_filters(&mut self, ui: &mut egui::Ui) {
@@ -401,6 +447,7 @@ impl App {
 
         if filter != original {
             self.filter = filter;
+            self.selected_cell = None;
             self.rendered_mesh_dirty = true;
         }
 
@@ -414,6 +461,24 @@ impl App {
     }
 
     fn map_panel(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Selected block");
+        if let Some(loaded) = &self.loaded {
+            if let Some(cell) = self.selected_cell {
+                render_cell_inspection(ui, &loaded.map, cell);
+                if ui.button("Clear selection").clicked() {
+                    self.selected_cell = None;
+                }
+            } else {
+                render_cell_inspection_placeholder(ui);
+                ui.small("Click a rendered block in the map.");
+            }
+        } else {
+            render_cell_inspection_placeholder(ui);
+            ui.small("Open a map, then click a rendered block.");
+        }
+
+        ui.add_space(12.0);
+        ui.separator();
         ui.heading("Controls");
         ui.add_space(4.0);
 
@@ -424,9 +489,6 @@ impl App {
         }
 
         ui.add_space(12.0);
-        ui.separator();
-        self.render_mode_controls(ui);
-        ui.add_space(8.0);
         ui.separator();
         self.render_filters(ui);
     }
@@ -647,7 +709,16 @@ impl App {
                 self.rebuild_rendered_mesh();
             }
             if self.loaded.is_some() {
-                render_mesh_with_mode(ui, &self.rendered_mesh, &mut self.camera, self.render_mode);
+                let (response, picked_cell) = render_mesh_with_mode_and_selection(
+                    ui,
+                    &self.rendered_mesh,
+                    &mut self.camera,
+                    self.render_mode,
+                    self.selected_cell,
+                );
+                if response.clicked() {
+                    self.selected_cell = picked_cell;
+                }
             } else if let Some(error) = &self.error {
                 ui.colored_label(egui::Color32::LIGHT_RED, error);
             } else {
@@ -720,9 +791,26 @@ fn block_id_at(map: &GmpMap, cell: [i32; 3]) -> Option<u16> {
     column.block_ids.get(slot as usize).copied()
 }
 
+pub(crate) fn recent_label(path: &Path, index: usize) -> String {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string());
+    format!("{}. {name}", index + 1)
+}
+
+fn render_cell_inspection_placeholder(ui: &mut egui::Ui) {
+    stat_row(ui, "X pos", "—");
+    stat_row(ui, "Y pos", "—");
+    stat_row(ui, "Z pos", "—");
+    stat_row(ui, "Slope type", "—");
+}
+
 fn render_cell_inspection(ui: &mut egui::Ui, map: &GmpMap, cell: [i32; 3]) {
     let [x, y, z] = cell;
-    stat_row(ui, "Cell", format!("x={x} y={y} z={z}"));
+    stat_row(ui, "X pos", x.to_string());
+    stat_row(ui, "Y pos", y.to_string());
+    stat_row(ui, "Z pos", z.to_string());
     let Some(block_id) = block_id_at(map, cell) else {
         ui.small("No block at this cell.");
         return;

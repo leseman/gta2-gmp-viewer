@@ -8,15 +8,22 @@ reset.
 
 Menu bar:
 
-- **File:** Open map, Close map, Reload map
-- **View:** Zoom in, Zoom out, Fit, Reset
+- **File:** Open map, **Open recent** (last three, most-recently-used order;
+  Clear recent), Close map, Reload map
+- **View:** Zoom in, Zoom out, Fit, Reset, **Render → Wireframe / Solid shaded**
 - **Map:** **Show map info**
 
 On macOS these are **native system menus**; other platforms retain the
 in-window egui menu bar. **Show map info** opens a scrollable window containing
 container, block, slope, zone, chunk, and format inventory. macOS accelerators
-include Cmd-O, Cmd-W, Cmd-R, Cmd +/-, Cmd-0/1, and Cmd-I. Render and Filters
-remain in the sidebar; additional data can move into menus in later releases.
+include Cmd-O, Cmd-W, Cmd-R, Cmd +/-, Cmd-0/1, and Cmd-I. Filters remain in
+the sidebar. The permanent **Selected block** pane shows **X pos**, **Y pos**,
+**Z pos**, **Slope type**, slope kind, block id, and face details after clicking
+a rendered block; clicking empty space clears the selection. Selection and
+source-cell highlighting are preserved while rendering, cleared when filters
+change or a map is loaded/closed/reloaded, and restricted to cells emitted by
+the current rendered mesh. Additional data can move into menus in later
+releases.
 
 **PlayStation 1 GMP support:** auto-detect `CMAP`-only PS1 maps; decode complete
 and lid-only blocks, `0x8000` partial ids, PS1 padding, column remapping,
@@ -61,7 +68,7 @@ cargo run --release -- /path/to/GTA2/data/wil.gmp
 ```sh
 cargo fmt --check
 cargo check --all-targets
-cargo clippy --all-targets -- -D warnings
+cargo clippy --all-targets --no-deps -- -D warnings
 cargo test
 cargo build --release
 ```
