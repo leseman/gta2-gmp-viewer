@@ -2,9 +2,18 @@
 
 A standalone, read-only viewer for GTA2 `.GMP` map files. It renders cached
 3D wireframe or solid-shaded mesh with orbit, pan, scroll/pinch zoom, `+` / `-`,
-reset, fit, arrow-key movement, face colours, grid/axes, bounding box, map
-inventory, inclusive x/y region and z-layer filters, single-cell inspection,
-and filter reset.
+reset, fit, arrow-key movement, face colours, grid/axes, bounding box,
+inclusive x/y region and z-layer filters, single-cell inspection, and filter
+reset.
+
+Menu bar:
+
+- **File:** Open map, Close map, Reload map
+- **View:** Zoom in, Zoom out, Fit, Reset
+- **Map:** Container, block, slope, zone, chunk, and format inventory
+
+Render and Filters remain in the sidebar; additional data can move into menus
+in later releases.
 
 **PlayStation 1 GMP support:** auto-detect `CMAP`-only PS1 maps; decode complete
 and lid-only blocks, `0x8000` partial ids, PS1 padding, column remapping,

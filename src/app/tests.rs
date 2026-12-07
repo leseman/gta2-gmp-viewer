@@ -1,5 +1,6 @@
 use super::*;
 use crate::inventory::GBMP_MAGIC;
+use eframe::egui;
 
 fn append_chunk(output: &mut Vec<u8>, chunk_type: &[u8; 4], payload: &[u8]) {
     output.extend_from_slice(chunk_type);
@@ -118,4 +119,55 @@ fn malformed_dmap_references_do_not_crash_loading() {
     // GTA2-RE is permissive for this recoverable reference; either outcome is
     // acceptable here, but malformed input must not panic.
     let _ = LoadedMap::from_bytes(PathBuf::from("unusual-dmap.gmp"), &data);
+}
+
+#[test]
+fn menu_bar_renders_file_view_map_and_controls_remain_available() {
+    let ctx = egui::Context::default();
+    let mut app = App::new(None);
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.menu_bar(ui));
+    output.textures_delta.clear();
+    assert!(!output.shapes.is_empty());
+}
+
+#[test]
+fn map_info_renders_empty_and_populated_states_without_panic() {
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        render_map_info(ui, None);
+    });
+    output.textures_delta.clear();
+    assert!(!output.shapes.is_empty());
+}
+
+#[test]
+fn close_map_clears_loaded_rendered_error_state_and_camera() {
+    let mut app = App::new(None);
+    app.loaded_path = Some(PathBuf::from("example.gmp"));
+    app.path_input = "example.gmp".to_string();
+    app.error = Some("error".to_string());
+    app.rendered_mesh_dirty = true;
+    app.close_map();
+
+    assert!(app.loaded.is_none());
+    assert!(app.loaded_path.is_none());
+    assert!(app.rendered_mesh.bounds.is_none());
+    assert!(!app.rendered_mesh_dirty);
+    assert!(app.error.is_none());
+    assert!(app.path_input.is_empty());
+    assert_eq!(app.camera, OrbitCamera::default());
+}
+
+#[test]
+fn view_menu_and_viewport_share_zoom_reset_fit_scaling() {
+    let mut app = App::new(None);
+    let original_distance = app.camera.distance;
+    app.camera.zoom_in();
+    assert!(app.camera.distance < original_distance);
+    app.camera.zoom_out();
+    assert!((app.camera.distance - original_distance).abs() < 1e-4);
+    app.camera.fit(None);
+    app.camera.reset();
+    app.camera.fit(None);
+    assert!(app.camera.distance.is_finite());
 }

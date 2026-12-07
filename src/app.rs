@@ -171,23 +171,90 @@ impl App {
         }
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+    fn menu_bar(&mut self, ui: &mut egui::Ui) {
+        egui::MenuBar::new().ui(ui, |ui| {
             ui.heading("GTA2 GMP Viewer");
             ui.separator();
-            if ui.button("Open GMP…").clicked() {
-                self.browse_for_file();
-            }
-            if ui
-                .add_enabled(
-                    self.loaded_path.is_some() || !self.path_input.trim().is_empty(),
-                    egui::Button::new("Reload"),
-                )
-                .clicked()
-            {
-                self.reload();
-            }
+
+            ui.menu_button("File", |ui| {
+                if ui.button("Open map…").clicked() {
+                    self.browse_for_file();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(self.loaded.is_some(), egui::Button::new("Close map"))
+                    .clicked()
+                {
+                    self.close_map();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        self.loaded_path.is_some() || !self.path_input.trim().is_empty(),
+                        egui::Button::new("Reload map"),
+                    )
+                    .clicked()
+                {
+                    self.reload();
+                    ui.close();
+                }
+            });
+
+            let bounds = self
+                .rendered_mesh
+                .bounds
+                .or_else(|| self.loaded.as_ref().and_then(|loaded| loaded.mesh.bounds));
+            let has_map = self.loaded.is_some();
+            ui.menu_button("View", |ui| {
+                if ui
+                    .add_enabled(has_map, egui::Button::new("Zoom in"))
+                    .clicked()
+                {
+                    self.camera.zoom_in();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(has_map, egui::Button::new("Zoom out"))
+                    .clicked()
+                {
+                    self.camera.zoom_out();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(bounds.is_some(), egui::Button::new("Fit"))
+                    .clicked()
+                {
+                    self.camera.fit(bounds);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(has_map, egui::Button::new("Reset"))
+                    .clicked()
+                {
+                    self.camera.reset();
+                    self.camera.fit(bounds);
+                    ui.close();
+                }
+            });
+
+            ui.menu_button("Map", |ui| {
+                ui.set_min_width(420.0);
+                egui::ScrollArea::vertical()
+                    .max_height(620.0)
+                    .show(ui, |ui| render_map_info(ui, self.loaded.as_ref()));
+            });
         });
+    }
+
+    fn close_map(&mut self) {
+        self.loaded = None;
+        self.loaded_path = None;
+        self.rendered_mesh = Mesh3D::default();
+        self.rendered_mesh_dirty = false;
+        self.error = None;
+        self.status = Some("Choose a GTA2 .GMP map; no game data is bundled.".to_string());
+        self.path_input.clear();
+        self.camera = OrbitCamera::default();
     }
 
     fn render_mode_controls(&mut self, ui: &mut egui::Ui) {
@@ -299,157 +366,14 @@ impl App {
     }
 
     fn map_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Map");
+        ui.heading("Controls");
         ui.add_space(4.0);
 
-        let mut open = false;
-        ui.horizontal(|ui| {
-            ui.label("File");
-            if ui.button("Browse…").clicked() {
-                self.browse_for_file();
-            }
-        });
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut self.path_input)
-                .hint_text("path/to/map.gmp")
-                .desired_width(f32::INFINITY),
-        );
-        if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-            open = true;
-        }
-        if ui.button("Open path").clicked() {
-            open = true;
-        }
-        if open {
-            self.open_path_input();
-        }
-
-        ui.separator();
         if let Some(error) = &self.error {
             ui.colored_label(egui::Color32::LIGHT_RED, error);
         } else if let Some(status) = &self.status {
             ui.small(status);
         }
-
-        let Some(loaded) = &self.loaded else {
-            ui.add_space(12.0);
-            ui.label("No map loaded.");
-            ui.small("CMAP legacy maps and DMAP maps are read through GTA2-RE.");
-            return;
-        };
-
-        ui.add_space(12.0);
-        ui.heading("Container");
-        let playstation = loaded.inventory.file_type == *b"CMAP";
-        stat_row(ui, "File", file_name(&loaded.path));
-        stat_row(ui, "Path", loaded.path.display().to_string());
-        stat_row(
-            ui,
-            "Format",
-            if playstation {
-                "PlayStation 1 GMP".to_string()
-            } else {
-                "PC GBMP".to_string()
-            },
-        );
-        stat_row(
-            ui,
-            "Version",
-            if playstation {
-                "not present".to_string()
-            } else {
-                loaded.inventory.version_code.to_string()
-            },
-        );
-        stat_row(
-            ui,
-            "File size",
-            format!("{} bytes", loaded.inventory.file_len),
-        );
-        stat_row(
-            ui,
-            "Compression",
-            if loaded.inventory.has_dmap() {
-                "DMAP (preferred)".to_string()
-            } else if loaded.inventory.has_cmap() && playstation {
-                "CMAP (PlayStation layout)".to_string()
-            } else if loaded.inventory.has_cmap() {
-                "CMAP (legacy)".to_string()
-            } else {
-                "neither CMAP nor DMAP".to_string()
-            },
-        );
-        stat_row(ui, "Chunks", loaded.inventory.chunks.len().to_string());
-
-        ui.add_space(12.0);
-        ui.heading("Blocks");
-        let summary = &loaded.summary;
-        stat_row(ui, "Distinct blocks", summary.num_blocks.to_string());
-        stat_row(
-            ui,
-            "Referenced blocks",
-            summary.referenced_blocks.to_string(),
-        );
-        stat_row(ui, "Occupied cells", summary.occupied_cells.to_string());
-        stat_row(ui, "Occupied columns", summary.occupied_columns.to_string());
-        stat_row(
-            ui,
-            "Z range",
-            match (summary.min_z, summary.max_z) {
-                (Some(min), Some(max)) => format!("{min}…{max}"),
-                _ => "empty".to_string(),
-            },
-        );
-        stat_row(
-            ui,
-            "Drawn face words",
-            format!(
-                "L {}  R {}  N {}  S {}  lid {}",
-                summary.nonzero_tile_face_words[0],
-                summary.nonzero_tile_face_words[1],
-                summary.nonzero_tile_face_words[2],
-                summary.nonzero_tile_face_words[3],
-                summary.nonzero_tile_face_words[4]
-            ),
-        );
-
-        ui.add_space(12.0);
-        ui.heading("Other chunks");
-        stat_row(ui, "Zones", summary.zones.to_string());
-        stat_row(ui, "Map objects", summary.map_objects.to_string());
-        stat_row(ui, "Lights", summary.lights.to_string());
-        stat_row(ui, "Tile animations", summary.tile_animations.to_string());
-
-        ui.add_space(12.0);
-        ui.heading("Slope indexes");
-        egui::ScrollArea::vertical()
-            .max_height(180.0)
-            .id_salt("slopes")
-            .show(ui, |ui| {
-                if summary.slope_index_counts.is_empty() {
-                    ui.small("No referenced blocks.");
-                }
-                for (&slope, &count) in &summary.slope_index_counts {
-                    stat_row(ui, &format!("Slope {slope}"), count.to_string());
-                }
-            });
-
-        ui.add_space(12.0);
-        ui.heading("Chunk inventory");
-        egui::ScrollArea::vertical()
-            .max_height(240.0)
-            .id_salt("chunks")
-            .show(ui, |ui| {
-                for chunk in &loaded.inventory.chunks {
-                    let label = format!(
-                        "{}  {} byte(s)  @ {}",
-                        chunk.name(),
-                        chunk.size,
-                        chunk.offset
-                    );
-                    ui.small(label);
-                }
-            });
 
         ui.add_space(12.0);
         ui.separator();
@@ -458,7 +382,130 @@ impl App {
         ui.separator();
         self.render_filters(ui);
     }
+}
 
+fn render_map_info(ui: &mut egui::Ui, loaded: Option<&LoadedMap>) {
+    let Some(loaded) = loaded else {
+        ui.label("No map loaded.");
+        ui.small("Open a PC GBMP or PlayStation CMAP GMP file.");
+        ui.small("CMAP legacy maps and DMAP maps are read through GTA2-RE.");
+        return;
+    };
+
+    ui.heading("Container");
+    let playstation = loaded.inventory.file_type == *b"CMAP";
+    stat_row(ui, "File", file_name(&loaded.path));
+    stat_row(ui, "Path", loaded.path.display().to_string());
+    stat_row(
+        ui,
+        "Format",
+        if playstation {
+            "PlayStation 1 GMP".to_string()
+        } else {
+            "PC GBMP".to_string()
+        },
+    );
+    stat_row(
+        ui,
+        "Version",
+        if playstation {
+            "not present".to_string()
+        } else {
+            loaded.inventory.version_code.to_string()
+        },
+    );
+    stat_row(
+        ui,
+        "File size",
+        format!("{} bytes", loaded.inventory.file_len),
+    );
+    stat_row(
+        ui,
+        "Compression",
+        if loaded.inventory.has_dmap() {
+            "DMAP (preferred)".to_string()
+        } else if loaded.inventory.has_cmap() && playstation {
+            "CMAP (PlayStation layout)".to_string()
+        } else if loaded.inventory.has_cmap() {
+            "CMAP (legacy)".to_string()
+        } else {
+            "neither CMAP nor DMAP".to_string()
+        },
+    );
+    stat_row(ui, "Chunks", loaded.inventory.chunks.len().to_string());
+
+    ui.add_space(12.0);
+    ui.heading("Blocks");
+    let summary = &loaded.summary;
+    stat_row(ui, "Distinct blocks", summary.num_blocks.to_string());
+    stat_row(
+        ui,
+        "Referenced blocks",
+        summary.referenced_blocks.to_string(),
+    );
+    stat_row(ui, "Occupied cells", summary.occupied_cells.to_string());
+    stat_row(ui, "Occupied columns", summary.occupied_columns.to_string());
+    stat_row(
+        ui,
+        "Z range",
+        match (summary.min_z, summary.max_z) {
+            (Some(min), Some(max)) => format!("{min}…{max}"),
+            _ => "empty".to_string(),
+        },
+    );
+    stat_row(
+        ui,
+        "Drawn face words",
+        format!(
+            "L {}  R {}  N {}  S {}  lid {}",
+            summary.nonzero_tile_face_words[0],
+            summary.nonzero_tile_face_words[1],
+            summary.nonzero_tile_face_words[2],
+            summary.nonzero_tile_face_words[3],
+            summary.nonzero_tile_face_words[4]
+        ),
+    );
+
+    ui.add_space(12.0);
+    ui.heading("Other chunks");
+    stat_row(ui, "Zones", summary.zones.to_string());
+    stat_row(ui, "Map objects", summary.map_objects.to_string());
+    stat_row(ui, "Lights", summary.lights.to_string());
+    stat_row(ui, "Tile animations", summary.tile_animations.to_string());
+
+    ui.add_space(12.0);
+    ui.heading("Slope indexes");
+    egui::ScrollArea::vertical()
+        .max_height(180.0)
+        .id_salt("slopes")
+        .show(ui, |ui| {
+            if summary.slope_index_counts.is_empty() {
+                ui.small("No referenced blocks.");
+            }
+            for (&slope, &count) in &summary.slope_index_counts {
+                stat_row(ui, &format!("Slope {slope}"), count.to_string());
+            }
+        });
+
+    ui.add_space(12.0);
+    ui.heading("Chunk inventory");
+    egui::ScrollArea::vertical()
+        .max_height(240.0)
+        .id_salt("chunks")
+        .show(ui, |ui| {
+            for chunk in &loaded.inventory.chunks {
+                let label = format!(
+                    "{}  {} byte(s)  @ {}",
+                    chunk.name(),
+                    chunk.size,
+                    chunk.offset
+                );
+                ui.small(label);
+            }
+        });
+}
+
+impl App {
     /// Rebuild only maps that need GTA2 `flat` culling, and only when the
     /// camera x/y inputs changed. Orbiting in place keeps the cached mesh.
     fn sync_mesh_with_camera(&mut self) {
@@ -581,9 +628,9 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
+        egui::Panel::top("menu-bar").show(ui, |ui| self.menu_bar(ui));
 
-        egui::Panel::left("map-panel")
+        egui::Panel::left("controls-panel")
             .resizable(true)
             .default_size(360.0)
             .min_size(280.0)
