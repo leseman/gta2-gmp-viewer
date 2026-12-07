@@ -3,6 +3,7 @@
 mod app;
 mod inventory;
 mod mesh;
+mod ps1;
 mod render3d;
 
 use std::path::PathBuf;

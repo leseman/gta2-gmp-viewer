@@ -97,8 +97,8 @@ in-game **drawn mesh**, not every hypothetical face. In particular:
   collision preview.
 - No rendering `ZONE`, `MOBJ`, `LGHT`, `ANIM`, `PSXM`, `RGEN`, `EDIT`, or
   `UMAP`. These can be listed in the chunk inventory; rendering can follow.
-- No GTA1/PlayStation GMP, GTA London, or non-PC variants unless separately
-  requested.
+- PlayStation 1 GMP `CMAP` is supported separately; see Phase 4.
+- No GTA1, GTA London, or other non-PC variants unless separately requested.
 - No dependency on `Documents/GTA2/gta2_map_editor`, Windows DLLs, Wine,
   running `gta2.exe`, or a GTA2 `.STY` install.
 - No network access, bundled copyrighted data, or generated game assets in the
@@ -849,6 +849,29 @@ facts unless tied to a known local fixture.
 - [ ] mesh export to OBJ or glTF (separate phase; not required).
 - [ ] persistent last path; keyboard controls; accessible labels.
 - [ ] package macOS `.app`, with no bundled copyrighted data.
+
+### Phase 4 — PlayStation 1 maps
+
+- [x] Auto-detect `CMAP`-only PS1 `GBMP`-less maps.
+- [x] Reuse `CMAP` base/column/height/offset layout.
+- [x] `num_complete_blocks` includes reserved block 0.
+- [x] Split complete `block_info` pool and lid-only `partial_block_info` pool.
+- [x] `0x400` first padding and `0x600` second padding.
+- [x] Remap ordinary ids unchanged; remap `id >= 0x8000` to
+      `num_complete_blocks + (id - 0x8000)`.
+- [x] Synthesize lid-only blocks with blank sides and retain lid/arrows/slope.
+- [x] Restore PS1 dummy lid `384` to `0x3FF` for triangular diagonal slopes
+      49–52 where required.
+- [x] Reuse accurate `Mesh3D`, slopes, filters, solid rendering, inspection.
+- [x] Verify retail `BIL`, `STE`, `WIL`, `LORNE*`, `MIKE*`, bonus maps.
+- [x] Exact independently-converted `BIL` mesh equality.
+- [x] Format/version/compression inventory for PS1.
+- [x] Synthetic complete, partial, padding, remap, air, offset, slope,
+      malformed-input tests; optional `GMP_VIEWER_PS1_DATA` tests.
+- [x] Source notes: GTAMP §12; community PSX `CMAP`; Valps converter.
+- [ ] Parse PS1 `ZONE`, `ANIM`, `RGEN`, `PSXM`, and other metadata.
+- [ ] Convert PS1 `PSXM` tile remapping / PS1 style data; only mesh geometry
+      is currently required.
 
 ### Later, separate projects/iterations
 

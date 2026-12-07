@@ -6,6 +6,12 @@ reset, fit, arrow-key movement, face colours, grid/axes, bounding box, map
 inventory, inclusive x/y region and z-layer filters, single-cell inspection,
 and filter reset.
 
+**PlayStation 1 GMP support:** auto-detect `CMAP`-only PS1 maps; decode complete
+and lid-only blocks, `0x8000` partial ids, PS1 padding, column remapping,
+slope handling, and shared map geometry. PC `CMAP`, PC `DMAP`, `GBMP`, and PS1
+`CMAP` inputs are read-only. Verified against retail PS1 `BIL`, `STE`, `WIL`,
+and bonus maps; native PS1 `BIL` mesh output equals independent conversion.
+
 **Accurate GTA2 geometry:** ordinary blocks; gradient slopes; diagonal walls;
 triangular diagonal slopes; partial blocks and corner blocks; GTA2 `flat`
 source-face and reverse-face rules; slope-specific `dup_*` gates; and

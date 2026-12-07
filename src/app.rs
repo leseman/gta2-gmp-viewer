@@ -32,10 +32,33 @@ impl LoadedMap {
     }
 
     fn from_bytes(path: PathBuf, data: &[u8]) -> Result<Self, String> {
-        let inventory = inspect_container(data)
-            .map_err(|error| format!("could not inspect {}: {error}", path.display()))?;
-        let map = gta2_rs::map::parse_gmp(data)
-            .map_err(|error| format!("could not parse {}: {error}", path.display()))?;
+        let (inventory, map) = if data.len() >= 4 && &data[0..4] == b"GBMP" {
+            let inventory = inspect_container(data)
+                .map_err(|error| format!("could not inspect {}: {error}", path.display()))?;
+            let map = gta2_rs::map::parse_gmp(data)
+                .map_err(|error| format!("could not parse {}: {error}", path.display()))?;
+            (inventory, map)
+        } else if crate::ps1::is_psx_gmp(data) {
+            let inventory = GmpInventory {
+                file_type: *b"CMAP",
+                version_code: 0,
+                chunks: vec![crate::inventory::ChunkInfo {
+                    chunk_type: *b"CMAP",
+                    size: u32::try_from(data.len().saturating_sub(8)).unwrap_or(u32::MAX),
+                    offset: 0,
+                    payload_offset: 8,
+                }],
+                file_len: data.len(),
+            };
+            let map = crate::ps1::parse_psx_gmp(data)
+                .map_err(|error| format!("could not parse PS1 {}: {error}", path.display()))?;
+            (inventory, map)
+        } else {
+            return Err(format!(
+                "could not inspect {}: not a valid PC GBMP or PlayStation CMAP GMP file",
+                path.display()
+            ));
+        };
         let summary = MapSummary::from_map(&map);
         let mesh = extract_mesh_with_projection(&map, Gta2Projection::default());
 
@@ -317,9 +340,27 @@ impl App {
 
         ui.add_space(12.0);
         ui.heading("Container");
+        let playstation = loaded.inventory.file_type == *b"CMAP";
         stat_row(ui, "File", file_name(&loaded.path));
         stat_row(ui, "Path", loaded.path.display().to_string());
-        stat_row(ui, "Version", loaded.inventory.version_code.to_string());
+        stat_row(
+            ui,
+            "Format",
+            if playstation {
+                "PlayStation 1 GMP".to_string()
+            } else {
+                "PC GBMP".to_string()
+            },
+        );
+        stat_row(
+            ui,
+            "Version",
+            if playstation {
+                "not present".to_string()
+            } else {
+                loaded.inventory.version_code.to_string()
+            },
+        );
         stat_row(
             ui,
             "File size",
@@ -330,6 +371,8 @@ impl App {
             "Compression",
             if loaded.inventory.has_dmap() {
                 "DMAP (preferred)".to_string()
+            } else if loaded.inventory.has_cmap() && playstation {
+                "CMAP (PlayStation layout)".to_string()
             } else if loaded.inventory.has_cmap() {
                 "CMAP (legacy)".to_string()
             } else {
