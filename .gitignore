@@ -1,0 +1,38 @@
+# Build output
+/target/
+
+# Locally built app artifacts
+/gmp-viewer
+/GMP Viewer.app/
+
+# macOS
+.DS_Store
+Thumbs.db
+
+# Local GTA2 data. This repository must never contain game assets.
+/data/
+*.gmp
+*.GMP
+*.gmp.bak
+*.sty
+*.STY
+*.scr
+*.SCR
+*.gxt
+*.GXT
+*.sdt
+*.SDT
+*.raw
+*.RAW
+*.wav
+*.WAV
+*.bik
+*.BIK
+
+# Local editor/IDE state
+.idea/
+.vscode/
+
+# Generated output
+/screenshots/
+/captures/

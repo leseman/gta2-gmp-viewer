@@ -1,0 +1,121 @@
+use super::*;
+use crate::inventory::GBMP_MAGIC;
+
+fn append_chunk(output: &mut Vec<u8>, chunk_type: &[u8; 4], payload: &[u8]) {
+    output.extend_from_slice(chunk_type);
+    output.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    output.extend_from_slice(payload);
+}
+
+fn minimal_cmap_gmp() -> Vec<u8> {
+    const BASE_SIZE: usize = 256 * 256 * 2;
+    let mut payload = vec![0; BASE_SIZE + 2 + 2 + 12];
+    // base is all-zero; column_words at BASE_SIZE stays zero.
+    // num_blocks follows column_words; block 0 follows num_blocks.
+    payload[BASE_SIZE + 2..BASE_SIZE + 4].copy_from_slice(&1_u16.to_le_bytes());
+
+    let mut gmp = Vec::new();
+    gmp.extend_from_slice(GBMP_MAGIC);
+    gmp.extend_from_slice(&500_u16.to_le_bytes());
+    append_chunk(&mut gmp, b"CMAP", &payload);
+    gmp
+}
+
+fn minimal_dmap_gmp() -> Vec<u8> {
+    const BASE_SIZE: usize = 256 * 256 * 4;
+    let mut payload = vec![0; BASE_SIZE + 4 + 4 + 12];
+    // base and column_words are all-zero; num_blocks follows column_words.
+    // Block 0, an all-zero air block, follows num_blocks.
+    payload[BASE_SIZE + 4..BASE_SIZE + 8].copy_from_slice(&1_u32.to_le_bytes());
+
+    let mut gmp = Vec::new();
+    gmp.extend_from_slice(GBMP_MAGIC);
+    gmp.extend_from_slice(&500_u16.to_le_bytes());
+    append_chunk(&mut gmp, b"DMAP", &payload);
+    gmp
+}
+
+#[test]
+fn app_starts_without_game_data_or_errors() {
+    let app = App::new(None);
+
+    assert!(app.loaded.is_none());
+    assert!(app.error.is_none());
+    assert!(app.loaded_path.is_none());
+    assert!(app.path_input.is_empty());
+}
+
+#[test]
+fn synthetic_cmap_gmp_uses_legacy_fallback() {
+    let loaded = LoadedMap::from_bytes(PathBuf::from("synthetic-cmap.gmp"), &minimal_cmap_gmp())
+        .expect("minimal CMAP should parse");
+
+    assert!(loaded.inventory.has_cmap());
+    assert!(!loaded.inventory.has_dmap());
+    assert_eq!(loaded.summary.num_blocks, 1);
+    assert_eq!(loaded.summary.occupied_cells, 0);
+}
+
+#[test]
+fn synthetic_dmap_gmp_loads_without_any_other_chunks_or_style() {
+    let loaded = LoadedMap::from_bytes(PathBuf::from("synthetic.GMP"), &minimal_dmap_gmp())
+        .expect("minimal DMAP should parse");
+
+    assert_eq!(loaded.summary.num_blocks, 1);
+    assert_eq!(loaded.summary.occupied_cells, 0);
+    assert!(loaded.inventory.has_dmap());
+    assert!(!loaded.inventory.has_cmap());
+    assert_eq!(loaded.inventory.version_code, 500);
+}
+
+#[test]
+fn invalid_gmp_is_an_error_not_a_panic() {
+    let error = LoadedMap::from_bytes(PathBuf::from("bad.gmp"), b"not a gmp")
+        .err()
+        .expect("invalid input should fail");
+
+    assert!(error.contains("could not inspect"), "{error}");
+}
+
+#[test]
+fn missing_file_is_reported_and_stale_map_is_cleared() {
+    let mut app = App::new(None);
+    app.load_path(PathBuf::from(
+        "/definitely/not/a/real/gmp-viewer-test-file.gmp",
+    ));
+
+    assert!(app.loaded.is_none());
+    assert!(app.error.as_deref().unwrap().contains("could not read"));
+    assert!(app.status.is_none());
+    assert_eq!(
+        app.loaded_path.as_deref(),
+        Some(Path::new("/definitely/not/a/real/gmp-viewer-test-file.gmp"))
+    );
+}
+
+#[test]
+fn local_released_maps_load_when_test_data_is_set() {
+    let Some(root) = std::env::var_os("GMP_VIEWER_TEST_DATA") else {
+        return;
+    };
+    let root = PathBuf::from(root);
+
+    for name in ["wil.gmp", "ste.gmp", "bil.gmp", "mp1-comp.gmp"] {
+        let loaded = LoadedMap::load(&root.join(name))
+            .unwrap_or_else(|error| panic!("{name} should load: {error}"));
+        assert!(loaded.summary.num_blocks > 1, "{name}");
+        assert!(loaded.summary.occupied_cells > 0, "{name}");
+        assert!(loaded.inventory.has_dmap(), "{name}");
+    }
+}
+
+#[test]
+fn malformed_dmap_references_do_not_crash_loading() {
+    let mut data = minimal_dmap_gmp();
+    let payload_offset = 6 + 8;
+    data[payload_offset] = 1; // Point cell (0,0) at a column that is not present.
+
+    // GTA2-RE is permissive for this recoverable reference; either outcome is
+    // acceptable here, but malformed input must not panic.
+    let _ = LoadedMap::from_bytes(PathBuf::from("unusual-dmap.gmp"), &data);
+}

@@ -1,0 +1,19 @@
+[package]
+name = "gmp-viewer"
+version = "0.1.0"
+edition = "2021"
+description = "A standalone read-only mesh viewer for GTA2 GMP map files"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "gmp-viewer"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.38"
+gta2-rs = { path = "../GTA2-RE" }
+rfd = "0.18"
+
+[profile.release]
+opt-level = 2
