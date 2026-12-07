@@ -587,7 +587,7 @@ fn lidless_and_chamfer_triangular_diagonals_differ() {
 }
 
 #[test]
-fn mesh_filters_apply_inclusive_region_z_and_single_cell_and_reset() {
+fn mesh_filters_apply_inclusive_region_z_and_reset() {
     let mut map = empty_map();
     map.blocks.push(full_block());
     map.columns[0] = Some(Column {
@@ -609,19 +609,10 @@ fn mesh_filters_apply_inclusive_region_z_and_single_cell_and_reset() {
         y_max: 0,
         z_min: 1,
         z_max: 2,
-        single_cell: None,
     };
     let mesh = extract_mesh_with_projection_filtered(&map, projection, region);
     assert_eq!(mesh.cells, 2); // id-0/air and out-of-range cells omitted
     assert_eq!(mesh.emitted_cells, 2);
-
-    let single = MeshFilter {
-        single_cell: Some([0, 0, 1]),
-        ..MeshFilter::default()
-    };
-    let mesh = extract_mesh_with_projection_filtered(&map, projection, single);
-    assert_eq!(mesh.cells, 1);
-    assert_eq!(mesh.emitted_cells, 1);
 
     let mut reset = region;
     reset.reset();

@@ -25,8 +25,6 @@ pub struct MeshFilter {
     pub y_max: i32,
     pub z_min: i32,
     pub z_max: i32,
-    /// When set, ignore all region limits and emit only this `(x,y,z)` cell.
-    pub single_cell: Option<[i32; 3]>,
 }
 
 impl Default for MeshFilter {
@@ -38,7 +36,6 @@ impl Default for MeshFilter {
             y_max: 255,
             z_min: 0,
             z_max: 7,
-            single_cell: None,
         }
     }
 }
@@ -49,9 +46,6 @@ impl MeshFilter {
     }
 
     pub fn includes_cell(self, x: i32, y: i32, z: i32) -> bool {
-        if let Some(cell) = self.single_cell {
-            return cell == [x, y, z];
-        }
         (self.x_min..=self.x_max).contains(&x)
             && (self.y_min..=self.y_max).contains(&y)
             && (self.z_min..=self.z_max).contains(&z)

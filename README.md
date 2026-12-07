@@ -3,15 +3,19 @@
 A standalone, read-only viewer for GTA2 `.GMP` map files. It renders cached
 3D wireframe or solid-shaded mesh with orbit, pan, scroll/pinch zoom, `+` / `-`,
 reset, fit, arrow-key movement, face colours, grid/axes, bounding box,
-inclusive x/y region and z-layer filters, single-cell inspection, and filter
-reset.
+inclusive x/y region and z-layer filters, cell inspection, **Edit → Go to**,
+and filter reset.
 
 Menu bar:
 
 - **File:** Open map, **Open recent** (last three, most-recently-used order;
-  Clear recent), Close map, Reload map
+  saved per user; Clear recent), Close map, Reload map
+- **Edit:** **Go to** a cell by X/Y/Z position
 - **View:** Zoom in, Zoom out, Fit, Reset, **Render → Wireframe / Solid shaded**
 - **Map:** **Show map info**
+
+Close map, Reload map, Show map info, Zoom in/out, Fit, and Reset are disabled
+until a map is loaded.
 
 On macOS these are **native system menus**; other platforms retain the
 in-window egui menu bar. **Show map info** opens a scrollable window containing
@@ -19,11 +23,10 @@ container, block, slope, zone, chunk, and format inventory. macOS accelerators
 include Cmd-O, Cmd-W, Cmd-R, Cmd +/-, Cmd-0/1, and Cmd-I. Filters remain in
 the sidebar. The permanent **Selected block** pane shows **X pos**, **Y pos**,
 **Z pos**, **Slope type**, slope kind, block id, and face details after clicking
-a rendered block; clicking empty space clears the selection. Selection and
-source-cell highlighting are preserved while rendering, cleared when filters
-change or a map is loaded/closed/reloaded, and restricted to cells emitted by
-the current rendered mesh. Additional data can move into menus in later
-releases.
+a rendered block or choosing **Edit → Go to**; clicking empty space clears a
+clicked selection. Selection and source-cell highlighting are preserved while
+rendering, cleared when filters change or a map is loaded/closed/reloaded.
+Additional data can move into menus in later releases.
 
 **PlayStation 1 GMP support:** auto-detect `CMAP`-only PS1 maps; decode complete
 and lid-only blocks, `0x8000` partial ids, PS1 padding, column remapping,

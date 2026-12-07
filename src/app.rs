@@ -87,6 +87,8 @@ pub struct App {
     recent_paths: Vec<PathBuf>,
     selected_cell: Option<[i32; 3]>,
     show_map_info: bool,
+    show_go_to: bool,
+    go_to_input: [i32; 3],
     #[cfg(target_os = "macos")]
     native_menu: Option<crate::native_menu::NativeMenu>,
 }
@@ -104,9 +106,15 @@ impl App {
             filter: MeshFilter::default(),
             rendered_mesh: Mesh3D::default(),
             rendered_mesh_dirty: false,
-            recent_paths: Vec::new(),
+            recent_paths: if cfg!(test) {
+                Vec::new()
+            } else {
+                crate::recent::load_recent()
+            },
             selected_cell: None,
             show_map_info: false,
+            show_go_to: false,
+            go_to_input: [0, 0, 0],
             #[cfg(target_os = "macos")]
             native_menu: None,
         };
@@ -161,7 +169,19 @@ impl App {
         };
         self.recent_paths.retain(|old| *old != path);
         self.recent_paths.insert(0, path);
-        self.recent_paths.truncate(3);
+        self.recent_paths.truncate(crate::recent::RECENT_LIMIT);
+        self.persist_recent();
+    }
+
+    fn persist_recent(&self) {
+        if !cfg!(test) {
+            crate::recent::save_recent(&self.recent_paths);
+        }
+    }
+
+    fn clear_recent(&mut self) {
+        self.recent_paths.clear();
+        self.persist_recent();
     }
 
     fn reload(&mut self) {
@@ -216,7 +236,8 @@ impl App {
                         ui.add_enabled(false, egui::Button::new("No recent maps"));
                     }
                     let recent = self.recent_paths.clone();
-                    for (index, path) in recent.iter().take(3).enumerate() {
+                    for (index, path) in recent.iter().take(crate::recent::RECENT_LIMIT).enumerate()
+                    {
                         let label = recent_label(path, index);
                         if ui
                             .button(label)
@@ -230,7 +251,7 @@ impl App {
                     if !recent.is_empty() {
                         ui.separator();
                         if ui.button("Clear recent").clicked() {
-                            self.recent_paths.clear();
+                            self.clear_recent();
                             ui.close();
                         }
                     }
@@ -243,13 +264,17 @@ impl App {
                     ui.close();
                 }
                 if ui
-                    .add_enabled(
-                        self.loaded_path.is_some() || !self.path_input.trim().is_empty(),
-                        egui::Button::new("Reload map"),
-                    )
+                    .add_enabled(self.loaded.is_some(), egui::Button::new("Reload map"))
                     .clicked()
                 {
                     self.reload();
+                    ui.close();
+                }
+            });
+
+            ui.menu_button("Edit", |ui| {
+                if ui.button("Go to").clicked() {
+                    self.open_go_to();
                     ui.close();
                 }
             });
@@ -274,10 +299,7 @@ impl App {
                     self.camera.zoom_out();
                     ui.close();
                 }
-                if ui
-                    .add_enabled(bounds.is_some(), egui::Button::new("Fit"))
-                    .clicked()
-                {
+                if ui.add_enabled(has_map, egui::Button::new("Fit")).clicked() {
                     self.camera.fit(bounds);
                     ui.close();
                 }
@@ -305,7 +327,10 @@ impl App {
             });
 
             ui.menu_button("Map", |ui| {
-                if ui.button("Show map info").clicked() {
+                if ui
+                    .add_enabled(has_map, egui::Button::new("Show map info"))
+                    .clicked()
+                {
                     self.show_map_info = true;
                     ui.close();
                 }
@@ -318,6 +343,7 @@ impl App {
         let Some(menu) = &self.native_menu else {
             return;
         };
+        menu.set_map_loaded(self.loaded.is_some());
         menu.set_recent(&self.recent_paths);
         menu.set_render_mode(self.render_mode);
         let actions = menu.drain_actions();
@@ -329,7 +355,8 @@ impl App {
                         self.load_path(path);
                     }
                 }
-                crate::native_menu::NativeMenuAction::ClearRecent => self.recent_paths.clear(),
+                crate::native_menu::NativeMenuAction::ClearRecent => self.clear_recent(),
+                crate::native_menu::NativeMenuAction::GoTo => self.open_go_to(),
                 crate::native_menu::NativeMenuAction::CloseMap => self.close_map(),
                 crate::native_menu::NativeMenuAction::ReloadMap => self.reload(),
                 crate::native_menu::NativeMenuAction::ZoomIn => self.camera.zoom_in(),
@@ -360,6 +387,20 @@ impl App {
         }
     }
 
+    fn open_go_to(&mut self) {
+        self.go_to_input = self.selected_cell.unwrap_or([0, 0, 0]);
+        self.show_go_to = true;
+    }
+
+    fn select_cell(&mut self, cell: [i32; 3]) {
+        let cell = [
+            cell[0].clamp(0, 255),
+            cell[1].clamp(0, 255),
+            cell[2].clamp(0, 7),
+        ];
+        self.selected_cell = Some(cell);
+    }
+
     fn close_map(&mut self) {
         self.loaded = None;
         self.loaded_path = None;
@@ -371,6 +412,7 @@ impl App {
         self.selected_cell = None;
         self.camera = OrbitCamera::default();
         self.show_map_info = false;
+        self.show_go_to = false;
     }
 
     fn render_filters(&mut self, ui: &mut egui::Ui) {
@@ -420,27 +462,6 @@ impl App {
         }
 
         ui.separator();
-        let mut single_enabled = filter.single_cell.is_some();
-        ui.checkbox(&mut single_enabled, "Single cell");
-        let mut single_cell = filter.single_cell.unwrap_or([0, 0, 0]);
-        if single_enabled {
-            ui.horizontal(|ui| {
-                ui.label("X");
-                ui.add(egui::DragValue::new(&mut single_cell[0]).range(0..=255));
-            });
-            ui.horizontal(|ui| {
-                ui.label("Y");
-                ui.add(egui::DragValue::new(&mut single_cell[1]).range(0..=255));
-            });
-            ui.horizontal(|ui| {
-                ui.label("Z");
-                ui.add(egui::DragValue::new(&mut single_cell[2]).range(0..=7));
-            });
-            filter.single_cell = Some(single_cell);
-        } else {
-            filter.single_cell = None;
-        }
-
         if ui.button("Reset filters").clicked() {
             filter.reset();
         }
@@ -449,14 +470,6 @@ impl App {
             self.filter = filter;
             self.selected_cell = None;
             self.rendered_mesh_dirty = true;
-        }
-
-        if let Some(cell) = filter.single_cell {
-            if let Some(loaded) = &self.loaded {
-                ui.separator();
-                ui.heading("Cell inspection");
-                render_cell_inspection(ui, &loaded.map, cell);
-            }
         }
     }
 
@@ -671,6 +684,55 @@ impl App {
         self.rendered_mesh_dirty = false;
     }
 
+    fn render_go_to_dialog(&mut self, ui: &mut egui::Ui) {
+        if !self.show_go_to {
+            return;
+        }
+
+        let mut open = self.show_go_to;
+        let mut submit = false;
+        let mut cancel = false;
+        egui::Window::new("Go to")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .show(ui.ctx(), |dialog| {
+                dialog.small("Select a cell. X/Y: 0–255; Z: 0–7.");
+                dialog.add_space(4.0);
+                dialog.horizontal(|ui| {
+                    ui.label("X pos");
+                    ui.add(egui::DragValue::new(&mut self.go_to_input[0]).range(0..=255));
+                });
+                dialog.horizontal(|ui| {
+                    ui.label("Y pos");
+                    ui.add(egui::DragValue::new(&mut self.go_to_input[1]).range(0..=255));
+                });
+                dialog.horizontal(|ui| {
+                    ui.label("Z pos");
+                    ui.add(egui::DragValue::new(&mut self.go_to_input[2]).range(0..=7));
+                });
+                dialog.add_space(8.0);
+                dialog.horizontal(|ui| {
+                    if ui.button("Go to").clicked() {
+                        submit = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+
+        if cancel {
+            open = false;
+        }
+        if submit {
+            let cell = self.go_to_input;
+            self.select_cell(cell);
+            open = false;
+        }
+        self.show_go_to = open;
+    }
+
     fn viewport(&mut self, ui: &mut egui::Ui) {
         egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -774,6 +836,7 @@ impl eframe::App for App {
             self.show_map_info = open;
         }
 
+        self.render_go_to_dialog(ui);
         self.viewport(ui);
     }
 }

@@ -841,7 +841,7 @@ facts unless tied to a known local fixture.
 
 ### Phase 3 — usable viewer polish (still no editing)
 
-- [x] z-layer range; x/y region; single-cell inspector; reset filters.
+- [x] z-layer range; x/y region; cell inspection; reset filters.
 - [x] solid shaded mode; correct near-plane clipping; back-to-front painter
       ordering; simple per-face shading. Not pixel-accurate for intersecting
       surfaces; GPU depth testing remains a later upgrade. Optional edge dedup

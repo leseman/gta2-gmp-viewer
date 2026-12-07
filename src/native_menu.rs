@@ -15,6 +15,7 @@ pub enum NativeMenuAction {
     OpenMap,
     OpenRecent(usize),
     ClearRecent,
+    GoTo,
     CloseMap,
     ReloadMap,
     ZoomIn,
@@ -33,6 +34,7 @@ pub struct NativeMenu {
     open_recent_items: [MenuItem; 3],
     clear_recent: MenuId,
     clear_recent_item: MenuItem,
+    go_to: MenuId,
     close_map: MenuId,
     reload_map: MenuId,
     zoom_in: MenuId,
@@ -79,6 +81,8 @@ impl NativeMenu {
         let fit = MenuItem::new("Fit", true, Some(Accelerator::new(command, Code::Digit1)));
         let reset = MenuItem::new("Reset", true, Some(Accelerator::new(command, Code::Digit0)));
 
+        let go_to = MenuItem::new("Go to", true, None);
+
         let show_map_info = MenuItem::new(
             "Show map info",
             true,
@@ -107,6 +111,7 @@ impl NativeMenu {
         let clear_recent = MenuItem::new("Clear recent", false, None);
         let clear_recent_id = clear_recent.id().clone();
         let recent_separator = PredefinedMenuItem::separator();
+        let go_to_id = go_to.id().clone();
         let open_recent = Submenu::with_items(
             "Open recent",
             true,
@@ -167,6 +172,8 @@ impl NativeMenu {
             ],
         )
         .map_err(|error| format!("could not create File menu: {error}"))?;
+        let edit_menu = Submenu::with_items("Edit", true, &[&go_to])
+            .map_err(|error| format!("could not create Edit menu: {error}"))?;
         let view_menu = Submenu::with_items(
             "View",
             true,
@@ -185,7 +192,7 @@ impl NativeMenu {
             .map_err(|error| format!("could not create Map menu: {error}"))?;
 
         let menu = Menu::new();
-        menu.append_items(&[&app_menu, &file_menu, &view_menu, &map_menu])
+        menu.append_items(&[&app_menu, &file_menu, &edit_menu, &view_menu, &map_menu])
             .map_err(|error| format!("could not append native menus: {error}"))?;
         menu.init_for_nsapp();
 
@@ -196,6 +203,7 @@ impl NativeMenu {
             open_recent_items: recent_items,
             clear_recent: clear_recent_id,
             clear_recent_item: clear_recent,
+            go_to: go_to_id,
             close_map: close_map_id,
             reload_map: reload_map_id,
             zoom_in: zoom_in_id,
@@ -208,6 +216,21 @@ impl NativeMenu {
             render_solid_item,
             show_map_info: show_map_info_id,
         })
+    }
+
+    pub fn set_map_loaded(&self, loaded: bool) {
+        let items = self._menu.items();
+        for id in [
+            &self.close_map,
+            &self.reload_map,
+            &self.zoom_in,
+            &self.zoom_out,
+            &self.fit,
+            &self.reset,
+            &self.show_map_info,
+        ] {
+            set_menu_item_enabled(&items, id, loaded);
+        }
     }
 
     pub fn set_recent(&self, recent: &[std::path::PathBuf]) {
@@ -240,6 +263,8 @@ impl NativeMenu {
                 NativeMenuAction::OpenRecent(index)
             } else if event.id == self.clear_recent {
                 NativeMenuAction::ClearRecent
+            } else if event.id == self.go_to {
+                NativeMenuAction::GoTo
             } else if event.id == self.close_map {
                 NativeMenuAction::CloseMap
             } else if event.id == self.reload_map {
@@ -264,5 +289,19 @@ impl NativeMenu {
             actions.push(action);
         }
         actions
+    }
+}
+
+fn set_menu_item_enabled(items: &[muda::MenuItemKind], id: &MenuId, enabled: bool) {
+    for item in items {
+        match item {
+            muda::MenuItemKind::MenuItem(menu_item) if menu_item.id() == id => {
+                menu_item.set_enabled(enabled);
+            }
+            muda::MenuItemKind::Submenu(submenu) => {
+                set_menu_item_enabled(&submenu.items(), id, enabled);
+            }
+            _ => {}
+        }
     }
 }

@@ -175,6 +175,59 @@ fn view_menu_and_viewport_share_zoom_reset_fit_scaling() {
     assert!(app.camera.distance.is_finite());
 }
 
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn edit_menu_contains_go_to() {
+    let ctx = egui::Context::default();
+    let mut app = App::new(None);
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.menu_bar(ui));
+    output.textures_delta.clear();
+
+    let mut rendered = String::new();
+    for clipped in &output.shapes {
+        collect_shape_text(&clipped.shape, &mut rendered);
+    }
+    assert!(rendered.contains("Edit"), "missing Edit menu");
+    assert!(rendered.contains("Go to"), "missing Go to option");
+}
+
+#[test]
+fn go_to_opens_dialog_with_current_cell_and_selects_clamped_cell() {
+    let mut app = App::new(None);
+    app.selected_cell = Some([3, 4, 5]);
+    app.open_go_to();
+    assert!(app.show_go_to);
+    assert_eq!(app.go_to_input, [3, 4, 5]);
+
+    app.select_cell([-1, 300, 99]);
+    assert_eq!(app.selected_cell, Some([0, 255, 7]));
+    app.select_cell([12, 34, 5]);
+    assert_eq!(app.selected_cell, Some([12, 34, 5]));
+}
+
+#[test]
+fn go_to_dialog_renders_x_y_z_inputs() {
+    let ctx = egui::Context::default();
+    let mut app = App::new(None);
+    app.open_go_to();
+    let mut first = ctx.run_ui(egui::RawInput::default(), |ui| {
+        app.render_go_to_dialog(ui);
+    });
+    first.textures_delta.clear();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        app.render_go_to_dialog(ui);
+    });
+    output.textures_delta.clear();
+
+    let mut rendered = String::new();
+    for clipped in &output.shapes {
+        collect_shape_text(&clipped.shape, &mut rendered);
+    }
+    for expected in ["Go to", "X pos", "Y pos", "Z pos", "Cancel"] {
+        assert!(rendered.contains(expected), "missing {expected}");
+    }
+}
+
 #[test]
 fn loading_a_map_clears_selection() {
     let mut app = App::new(None);
