@@ -268,7 +268,7 @@ pub fn render_mesh(ui: &mut egui::Ui, mesh: &Mesh3D, camera: &mut OrbitCamera) -
             if mesh.cells == 0 {
                 "Map has no occupied cells."
             } else if mesh.skipped_cells > 0 {
-                "No supported full-block faces; special slopes arrive in the next phase."
+                "No drawn faces; some referenced cells could not be read."
             } else {
                 "Map has no drawn faces."
             },

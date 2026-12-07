@@ -1,13 +1,14 @@
 # GMP Viewer
 
-A standalone, read-only viewer for GTA2 `.GMP` map files. The first iteration
-renders cached 3D wireframe mesh for ordinary full blocks, with orbit, pan,
-scroll/pinch zoom, `+` / `-`, reset, fit, arrow-key movement, face colours,
-grid/axes, bounding box, and map inventory.
+A standalone, read-only viewer for GTA2 `.GMP` map files. It renders cached
+3D wireframe mesh with orbit, pan, scroll/pinch zoom, `+` / `-`, reset, fit,
+arrow-key movement, face colours, grid/axes, bounding box, and map inventory.
 
-GTA2 `flat` full-block face rules are matched. Accurate sloped, diagonal,
-triangular, and partial blocks are reported as pending rather than approximated
-as cubes; they are the next mesh phase.
+**Accurate GTA2 geometry:** ordinary blocks; gradient slopes; diagonal walls;
+triangular diagonal slopes; partial blocks and corner blocks; GTA2 `flat`
+source-face and reverse-face rules; slope-specific `dup_*` gates; and
+camera-dependent `flat` / diagonal culling. Raw world-space triangles require
+no `.STY` textures.
 
 **No game data is included.** Supply your own legally obtained GTA2 `.GMP`
 file. `.gmp`, `.sty`, `.scr`, `.gxt`, audio, movie, and other game assets are

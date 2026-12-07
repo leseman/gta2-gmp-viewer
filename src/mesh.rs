@@ -1,13 +1,18 @@
 //! Renderer-independent block mesh generation.
 //!
-//! Phase 1 implements accurate ordinary full-block cells. Sloped, diagonal,
-//! partial, and other special blocks are intentionally left for the next mesh
-//! phase rather than being rendered incorrectly as cubes.
+//! Ordinary blocks, GTA2 gradient slopes, diagonal walls, triangular diagonal
+//! slopes, partial blocks/corners, `flat` emission, and camera-dependent
+//! diagonal/flat culling are emitted accurately. No style texture or UV output
+//! is required; raw world-space triangles are sufficient.
 
-use gta2_rs::map::{face_flat, face_tile, BlockInfo, GmpMap};
+use gta2_rs::map::{face_tile, GmpMap};
 
 /// Number of renderable style tiles checked by GTA2-RE.
 pub const TILE_COUNT: u16 = 992;
+
+mod slopes;
+
+pub use slopes::Gta2Projection;
 
 pub type Point3 = [f32; 3];
 
@@ -239,19 +244,30 @@ pub fn face_drawn(value: u16) -> bool {
     value != 0 && face_tile(value) != 0 && face_tile(value) < TILE_COUNT
 }
 
-/// Extract ordinary full blocks from `map`.
+/// Extract accurate blocks from `map`.
 ///
-/// Matching rules for source-face presence and GTA2-RE `flat` emission are
-/// used. Camera x/y are supplied separately for `flat` fence culling. Source
-/// tile ids are checked, but no `.STY` tile is read. Currently only
-/// `slope_type` indices 0 (ordinary blocks) are emitted; special slope types
-/// are counted in `skipped_cells`, not approximated as cubes.
+/// Matching rules for source-face presence, `flat` emission, GTA2 slopes,
+/// diagonal/triangular shapes and partial blocks are used. Camera x/y are
+/// supplied for `flat` culling; `extract_mesh_with_projection` supplies full
+/// GTA2-RE projection inputs for diagonal culling. Source tile ids are checked,
+/// but no `.STY` tile is read.
 #[cfg(test)]
 pub fn extract_mesh(map: &GmpMap) -> Mesh3D {
     extract_mesh_with_flat_camera(map, 0.0, 0.0)
 }
 
 pub fn extract_mesh_with_flat_camera(map: &GmpMap, cam_x: f32, cam_y: f32) -> Mesh3D {
+    extract_mesh_with_projection(
+        map,
+        Gta2Projection {
+            cam_x,
+            cam_y,
+            ..Gta2Projection::default()
+        },
+    )
+}
+
+pub fn extract_mesh_with_projection(map: &GmpMap, projection: Gta2Projection) -> Mesh3D {
     let mut mesh = Mesh3D::default();
 
     for (column_index, column) in map.columns.iter().enumerate() {
@@ -272,193 +288,14 @@ pub fn extract_mesh_with_flat_camera(map: &GmpMap, cam_x: f32, cam_y: f32) -> Me
                 continue;
             };
             let cell_z = i32::from(column.offset) + slot as i32;
-            let x = cell_x as f32;
-            let y = cell_y as f32;
-            let z = cell_z as f32;
-            let slope_index = block.slope_type >> 2;
+            let cell = [cell_x as f32, cell_y as f32, cell_z as f32];
 
-            if slope_index != 0 {
-                mesh.skipped_cells += 1;
-                continue;
-            }
-
-            emit_full_block(&mut mesh, block, [x, y, z], cam_x, cam_y);
+            slopes::emit_block(&mut mesh, block, cell, projection);
             mesh.emitted_cells += 1;
         }
     }
 
     mesh
-}
-
-fn emit_full_block(mesh: &mut Mesh3D, block: &BlockInfo, cell: Point3, cam_x: f32, cam_y: f32) {
-    let [x, y, z] = cell;
-    let x0 = x;
-    let x1 = x + 1.0;
-    let y0 = y;
-    let y1 = y + 1.0;
-    let z0 = z;
-    let z1 = z + 1.0;
-
-    let left_flat = face_flat(block.left);
-    let right_flat = face_flat(block.right);
-    let top_flat = face_flat(block.top);
-    let bottom_flat = face_flat(block.bottom);
-
-    let px0 = 0.0;
-    let px1 = 1.0;
-    let py0 = 0.0;
-    let py1 = 1.0;
-    let edge_west = x + px0;
-    let edge_east = x + px1;
-    let edge_north = y + py0;
-    let edge_south = y + py1;
-
-    // Flat matching sides: GTA2-RE first mirrors the opposite tile onto the
-    // flat face's edge. The normal pass below then applies its opposite test.
-    if block.left != 0
-        && block.right != 0
-        && right_flat
-        && edge_east >= cam_x
-        && face_drawn(block.left)
-    {
-        // `add_left` on the east edge, with `block.left` marked flat.
-        mesh.push_quad(
-            [
-                [x1, y + py0, z0],
-                [x1, y + py1, z0],
-                [x1, y + py1, z1],
-                [x1, y + py0, z1],
-            ],
-            FaceKind::Left,
-        );
-    }
-    if block.left != 0
-        && block.right != 0
-        && left_flat
-        && edge_west < cam_x
-        && face_drawn(block.right)
-    {
-        // `add_right` on the west edge, with `block.right` marked flat.
-        mesh.push_quad(
-            [
-                [x0, y + py0, z0],
-                [x0, y + py0, z1],
-                [x0, y + py1, z1],
-                [x0, y + py1, z0],
-            ],
-            FaceKind::Right,
-        );
-    }
-    if block.top != 0
-        && block.bottom != 0
-        && bottom_flat
-        && edge_south >= cam_y
-        && face_drawn(block.top)
-    {
-        // `add_top` on the south edge, with `block.top` marked flat.
-        mesh.push_quad(
-            [
-                [x + px0, y1, z0],
-                [x + px1, y1, z0],
-                [x + px1, y1, z1],
-                [x + px0, y1, z1],
-            ],
-            FaceKind::Top,
-        );
-    }
-    if block.top != 0
-        && block.bottom != 0
-        && top_flat
-        && edge_north < cam_y
-        && face_drawn(block.bottom)
-    {
-        // `add_bottom` on the north edge, with `block.bottom` marked flat.
-        mesh.push_quad(
-            [
-                [x + px0, y0, z0],
-                [x + px0, y0, z1],
-                [x + px1, y0, z1],
-                [x + px1, y0, z0],
-            ],
-            FaceKind::Bottom,
-        );
-    }
-
-    // Left / west.
-    if block.left != 0
-        && face_drawn(block.left)
-        && (block.right == 0 || !right_flat || left_flat)
-        && (!left_flat || edge_west >= cam_x)
-    {
-        mesh.push_quad(
-            [
-                [x0, y + py0, z0],
-                [x0, y + py1, z0],
-                [x0, y + py1, z1],
-                [x0, y + py0, z1],
-            ],
-            FaceKind::Left,
-        );
-    }
-
-    // Right / east.
-    if block.right != 0
-        && face_drawn(block.right)
-        && (block.left == 0 || !left_flat || right_flat)
-        && (!right_flat || edge_east < cam_x)
-    {
-        mesh.push_quad(
-            [
-                [x1, y + py0, z0],
-                [x1, y + py0, z1],
-                [x1, y + py1, z1],
-                [x1, y + py1, z0],
-            ],
-            FaceKind::Right,
-        );
-    }
-
-    // Top / north. Flat ordinary blocks have h0 == h1 == 1.
-    if block.top != 0
-        && face_drawn(block.top)
-        && (block.bottom == 0 || !bottom_flat || top_flat)
-        && (!top_flat || edge_north >= cam_y)
-    {
-        mesh.push_quad(
-            [
-                [x + px0, y0, z0],
-                [x + px1, y0, z0],
-                [x + px1, y0, z1],
-                [x + px0, y0, z1],
-            ],
-            FaceKind::Top,
-        );
-    }
-
-    // Bottom / south. Flat ordinary blocks have h0 == h1 == 1.
-    if block.bottom != 0
-        && face_drawn(block.bottom)
-        && (block.top == 0 || !top_flat || bottom_flat)
-        && (!bottom_flat || edge_south < cam_y)
-    {
-        mesh.push_quad(
-            [
-                [x + px0, y1, z0],
-                [x + px0, y1, z1],
-                [x + px1, y1, z1],
-                [x + px1, y1, z0],
-            ],
-            FaceKind::Bottom,
-        );
-    }
-
-    // Lid.
-    if block.lid != 0 && face_drawn(block.lid) {
-        mesh.push_quad(
-            [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
-            FaceKind::Lid,
-        );
-    }
 }
 
 #[cfg(test)]

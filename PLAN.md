@@ -825,15 +825,19 @@ facts unless tied to a known local fixture.
 
 ### Phase 2 — accurate GTA2 geometry
 
-- [ ] Port `add_left/right/top/bottom`, `add_quad`, `add_tri`.
-- [ ] Gradient slopes 1–44 via `slope_gradient`.
-- [ ] Diagonal walls 45–48.
-- [ ] Triangular diagonal slopes 49–52, `0x3FF`, chamfer/peak.
-- [ ] Partial blocks/corners 53–61 via `partial_block_rect`.
-- [ ] Flat source-face logic; match GTA2-RE camera-dependent versus
-      camera-independent contract explicitly.
-- [ ] Slope histogram; slope-kind colours; tests for every family.
-- [ ] Compare against GTA2-RE renderer tests and real city maps.
+- [x] Port `add_left/right/top/bottom`, `add_quad`, `add_tri`.
+- [x] Gradient slopes 1–44 via `slope_gradient`.
+- [x] Diagonal walls 45–48.
+- [x] Triangular diagonal slopes 49–52, `0x3FF`, chamfer/peak.
+- [x] Partial blocks/corners 53–61 via `partial_block_rect`.
+- [x] Flat source-face logic; match GTA2-RE camera-dependent contract;
+      `Gta2Projection` retains diagonal projection-angle checks; raw output
+      itself is camera-independent except for source-face culling.
+- [x] Slope histogram; tests for every family.
+- [x] Compare against GTA2-RE renderer tests and real city maps.
+- [x] Real `wil`, `ste`, `bil`, `wil-multi`, `bil-multi`, `mp1-comp`,
+      `mp2-comp`, `mp5-comp`, and reload checks.
+- [ ] Slope-kind colouring (face-side colouring is already available).
 
 ### Phase 3 — usable viewer polish (still no editing)
 

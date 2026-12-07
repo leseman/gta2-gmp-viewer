@@ -84,7 +84,7 @@ impl App {
                 let skipped = loaded.mesh.skipped_cells;
                 let mesh_bounds = loaded.mesh.bounds;
                 self.status = Some(format!(
-                    "Loaded {}. {triangles} triangle(s); {skipped} special block(s) pending.",
+                    "Loaded {}. {triangles} triangle(s); {skipped} unresolved cell(s).",
                     path.display()
                 ));
                 self.loaded = Some(loaded);
@@ -296,7 +296,15 @@ impl App {
         let Some(loaded) = &mut self.loaded else {
             return;
         };
-        if loaded.mesh_flat_camera == flat_camera || !map_has_flat_faces(&loaded.map) {
+        let has_flat = map_has_flat_faces(&loaded.map);
+        let has_diagonal = map_has_diagonal_walls(&loaded.map);
+        if !has_flat && !has_diagonal {
+            return;
+        }
+        // Diagonal inclusion is projected-angle dependent; rebuild diagonal
+        // maps when the rendering camera changes. Ordinary `flat` maps only
+        // need rebuilding when GTA2's camera x/y inputs change.
+        if !has_diagonal && loaded.mesh_flat_camera == flat_camera {
             return;
         }
         loaded.mesh = extract_mesh_with_flat_camera(&loaded.map, flat_camera[0], flat_camera[1]);
@@ -313,7 +321,7 @@ impl App {
                     let skipped = loaded.mesh.skipped_cells;
                     ui.separator();
                     ui.small(format!(
-                        "{} triangles · {} vertices · {} edges · {skipped} special block(s) pending",
+                        "{} triangles · {} vertices · {} edges · {skipped} unresolved cell(s)",
                         stats.triangles, stats.vertices, stats.edges
                     ));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -325,18 +333,10 @@ impl App {
                             self.camera.fit(bounds);
                         }
                         // Right-to-left layout: insert in reverse visual order.
-                        if ui
-                            .button("+")
-                            .on_hover_text("Zoom in")
-                            .clicked()
-                        {
+                        if ui.button("+").on_hover_text("Zoom in").clicked() {
                             self.camera.zoom_in();
                         }
-                        if ui
-                            .button("-")
-                            .on_hover_text("Zoom out")
-                            .clicked()
-                        {
+                        if ui.button("-").on_hover_text("Zoom out").clicked() {
                             self.camera.zoom_out();
                         }
                     });
@@ -390,6 +390,12 @@ impl eframe::App for App {
 
         self.viewport(ui);
     }
+}
+
+fn map_has_diagonal_walls(map: &GmpMap) -> bool {
+    map.blocks
+        .iter()
+        .any(|block| (45..=48).contains(&(block.slope_type >> 2)))
 }
 
 fn map_has_flat_faces(map: &GmpMap) -> bool {

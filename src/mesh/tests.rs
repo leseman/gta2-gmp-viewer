@@ -362,15 +362,15 @@ fn shared_block_ids_and_all_z_layers_are_emitted_per_cell() {
 }
 
 #[test]
-fn non_flat_special_blocks_are_skipped_not_approximated_as_cubes() {
+fn accurate_special_blocks_are_not_approximated_or_skipped() {
     let mut block = full_block();
     block.slope_type = 1 << 2;
     let mesh = extract_mesh(&one_block_map(block));
 
     assert_eq!(mesh.cells, 1);
-    assert_eq!(mesh.emitted_cells, 0);
-    assert_eq!(mesh.skipped_cells, 1);
-    assert_eq!(mesh.triangle_count(), 0);
+    assert_eq!(mesh.emitted_cells, 1);
+    assert_eq!(mesh.skipped_cells, 0);
+    assert!(mesh.triangle_count() > 0);
 }
 
 #[test]
@@ -389,10 +389,249 @@ fn malformed_block_references_do_not_panic() {
     assert_eq!(mesh.emitted_cells, 1);
 }
 
+fn local_quad(mesh: &Mesh3D, face: FaceKind) -> [Point3; 4] {
+    let quads = quad_vertices(mesh, face);
+    assert_eq!(quads.len(), 1, "expected one {face:?} quad");
+    let [x, y, z] = [10.0, 20.0, 3.0];
+    quads[0].map(|point| [point[0] - x, point[1] - y, point[2] - z])
+}
+
+fn slope_block(slope_idx: u8) -> BlockInfo {
+    let mut block = full_block();
+    block.slope_type = slope_idx << 2;
+    block
+}
+
+#[test]
+fn north_half_slope_has_exact_gradient_and_lid_heights() {
+    let slope = gta2_rs::map::slope_gradient(1 << 2).unwrap();
+    assert_eq!(slope.direction, gta2_rs::map::SlopeDirection::North);
+    assert_eq!(slope.lower, 0.0);
+    assert_eq!(slope.higher, 0.5);
+
+    let mesh = extract_mesh(&one_block_map(slope_block(1)));
+    let lid = local_quad(&mesh, FaceKind::Lid);
+
+    // Slope index 1 is the low half of a northward half-height slope.
+    assert!((lid[0][2] - 0.5).abs() < 1e-5); // north-west
+    assert!((lid[1][2] - 0.5).abs() < 1e-5); // north-east
+    assert!((lid[2][2] - 0.0).abs() < 1e-5); // south-east
+    assert!((lid[3][2] - 0.0).abs() < 1e-5); // south-west
+}
+
+#[test]
+fn north_slope_flat_top_stays_on_north_edge() {
+    let mut block = empty_block();
+    block.top = 5 | 0x1000;
+    block.bottom = 6;
+    block.slope_type = 0x04;
+    let map = one_block_map(block);
+    let mesh = extract_mesh_with_flat_camera(&map, 10.0, 20.0);
+
+    let tops = quad_vertices(&mesh, FaceKind::Top);
+    assert_eq!(tops.len(), 1, "expected one quad");
+    for point in tops[0] {
+        assert!((point[1] - 20.0).abs() < 1e-5, "north edge: {point:?}");
+    }
+}
+
+#[test]
+fn north_slope_flat_bottom_only_draws_from_the_south() {
+    let mut block = empty_block();
+    block.top = 6;
+    block.bottom = 5 | 0x1000;
+    block.slope_type = 0x04;
+    let map = one_block_map(block);
+
+    let north = extract_mesh_with_flat_camera(&map, 10.0, 20.0);
+    assert!(north.triangle_count() == 0);
+
+    let south = extract_mesh_with_flat_camera(&map, 10.0, 23.0);
+    let bottoms = quad_vertices(&south, FaceKind::Bottom);
+    assert_eq!(bottoms.len(), 1);
+}
+
+#[test]
+fn west_slope_flat_right_only_draws_from_the_east() {
+    let mut block = empty_block();
+    block.left = 5;
+    block.right = 6 | 0x1000;
+    block.slope_type = 5 << 2;
+    let map = one_block_map(block);
+
+    let west = extract_mesh_with_flat_camera(&map, 10.0, 20.0);
+    assert!(quad_vertices(&west, FaceKind::Right).is_empty());
+
+    let east = extract_mesh_with_flat_camera(&map, 13.0, 20.0);
+    let rights = quad_vertices(&east, FaceKind::Right);
+    assert_eq!(rights.len(), 1);
+}
+
+#[test]
+fn partial_block_uses_exact_gta2_rectangle_and_full_height() {
+    // Slope index 53: partial block left.
+    let mesh = extract_mesh(&one_block_map(slope_block(53)));
+    let lid = local_quad(&mesh, FaceKind::Lid);
+
+    let rect = gta2_rs::map::partial_block_rect(53 << 2).unwrap();
+    assert_eq!(rect, (0.0, 3.0 / 8.0, 0.0, 1.0));
+    let (px0, px1, py0, py1) = rect;
+    assert!((lid[0][0] - px0).abs() < 1e-5);
+    assert!((lid[1][0] - px1).abs() < 1e-5);
+    assert!((lid[0][1] - py0).abs() < 1e-5);
+    assert!((lid[3][1] - py1).abs() < 1e-5);
+    assert!((lid[0][2] - 1.0).abs() < 1e-5);
+    assert!((lid[2][2] - 1.0).abs() < 1e-5);
+}
+
+#[test]
+fn diagonal_wall_up_left_uses_cut_face_and_triangular_lid() {
+    let mut block = full_block();
+    block.slope_type = 45 << 2;
+    let mesh = extract_mesh(&one_block_map(block));
+
+    // Right, diagonal cut, bottom, triangular lid; diagonal output has an
+    // intentional duplicated corner in GTA2's quad slots.
+    assert!(mesh.triangle_count() >= 8);
+    assert!(mesh.triangle_faces.contains(&FaceKind::Right));
+    assert!(mesh.triangle_faces.contains(&FaceKind::Bottom));
+    assert!(mesh.triangle_faces.contains(&FaceKind::DiagonalLeft));
+    assert!(mesh.triangle_faces.contains(&FaceKind::DiagonalRight));
+    assert!(mesh
+        .vertices
+        .iter()
+        .all(|v| v.position.iter().all(|n| n.is_finite())));
+}
+
+#[test]
+fn diagonal_culling_depends_on_gta2_projection() {
+    let map = one_block_map(slope_block(45));
+    let base = Gta2Projection {
+        cam_x: 10.5,
+        cam_y: 20.5,
+        ..Gta2Projection::default()
+    };
+    let first = extract_mesh_with_projection(&map, base);
+    let moved = extract_mesh_with_projection(&map, Gta2Projection { cam_x: 5.0, ..base });
+
+    // `base` is Copy, so `..base` copies its other projection inputs.
+    assert_ne!(first, moved);
+}
+
+#[test]
+fn triangular_diagonal_peak_has_two_walls_and_no_lid() {
+    let mut block = full_block();
+    block.slope_type = 49 << 2;
+    block.lid = 0x3FF;
+    let mesh = extract_mesh(&one_block_map(block));
+
+    assert!(!mesh.triangle_faces.contains(&FaceKind::Lid));
+    assert!(mesh
+        .vertices
+        .iter()
+        .all(|v| v.position.iter().all(|n| n.is_finite())));
+    // Peak at south-east; diagonal feet at south-west and north-east.
+    let max_z = mesh
+        .vertices
+        .iter()
+        .map(|v| v.position[2])
+        .fold(0.0, f32::max);
+    assert!((max_z - 4.0).abs() < 1e-5); // cell z=3 + full height
+}
+
+#[test]
+fn triangular_diagonal_chamfer_has_lid_triangle() {
+    let mut block = full_block();
+    block.slope_type = 51 << 2;
+    let mesh = extract_mesh(&one_block_map(block));
+
+    assert!(mesh.triangle_faces.contains(&FaceKind::DiagonalLid));
+    assert!(mesh
+        .vertices
+        .iter()
+        .all(|v| v.position.iter().all(|n| n.is_finite())));
+}
+
+#[test]
+fn every_gta2_slope_type_emits_finite_deterministic_geometry() {
+    for slope_idx in 0_u8..=61 {
+        let map = one_block_map(slope_block(slope_idx));
+        let first = extract_mesh(&map);
+        let second = extract_mesh(&map);
+        assert_eq!(first, second, "slope index {slope_idx}");
+        assert!(
+            first
+                .vertices
+                .iter()
+                .all(|v| v.position.iter().all(|n| n.is_finite())),
+            "non-finite output for slope index {slope_idx}"
+        );
+        assert!(
+            first
+                .indices
+                .iter()
+                .all(|&index| (index as usize) < first.vertices.len()),
+            "bad index for slope index {slope_idx}"
+        );
+    }
+}
+
+#[test]
+fn lidless_and_chamfer_triangular_diagonals_differ() {
+    let mut peak = slope_block(49);
+    peak.lid = 0x3FF;
+    let peak_mesh = extract_mesh(&one_block_map(peak));
+    let chamfer_mesh = extract_mesh(&one_block_map(slope_block(49)));
+
+    assert_ne!(peak_mesh, chamfer_mesh);
+}
+
 #[test]
 fn output_is_deterministic() {
     let map = one_block_map(full_block());
     assert_eq!(extract_mesh(&map), extract_mesh(&map));
+}
+
+#[test]
+fn local_released_city_and_multiplayer_maps_extract_accurately() {
+    let Some(root) = std::env::var_os("GMP_VIEWER_TEST_DATA") else {
+        return;
+    };
+    let root = std::path::PathBuf::from(root);
+
+    for name in [
+        "wil.gmp",
+        "ste.gmp",
+        "bil.gmp",
+        "wil-multi.gmp",
+        "ste.gmp",
+        "bil-multi.gmp",
+        "mp1-comp.gmp",
+        "mp2-comp.gmp",
+        "mp5-comp.gmp",
+        "lorne2e.gmp",
+        "mike1e.gmp",
+    ] {
+        let Ok(data) = std::fs::read(root.join(name)) else {
+            continue;
+        };
+        let map = gta2_rs::map::parse_gmp(&data).unwrap();
+        let mesh = extract_mesh(&map);
+        assert!(mesh.triangle_count() > 0, "{name}");
+        assert_eq!(mesh.skipped_cells, 0, "{name}");
+        assert!(
+            mesh.vertices
+                .iter()
+                .all(|v| v.position.iter().all(|n| n.is_finite())),
+            "{name}"
+        );
+        assert!(
+            mesh.indices
+                .iter()
+                .all(|&index| (index as usize) < mesh.vertices.len()),
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -409,6 +648,6 @@ fn local_released_wil_mesh_is_nonempty_and_reload_stable() {
     let first = extract_mesh(&map);
     let second = extract_mesh(&map);
     assert!(first.triangle_count() > 0);
-    assert!(first.skipped_cells > 0); // real maps contain accurate-slope phase work
+    assert_eq!(first.skipped_cells, 0);
     assert_eq!(first, second);
 }
