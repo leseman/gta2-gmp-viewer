@@ -587,6 +587,50 @@ fn lidless_and_chamfer_triangular_diagonals_differ() {
 }
 
 #[test]
+fn mesh_filters_apply_inclusive_region_z_and_single_cell_and_reset() {
+    let mut map = empty_map();
+    map.blocks.push(full_block());
+    map.columns[0] = Some(Column {
+        height: 3,
+        offset: 0,
+        block_ids: vec![1, 1, 1],
+    });
+    map.columns[1] = Some(Column {
+        height: 1,
+        offset: 0,
+        block_ids: vec![1],
+    });
+
+    let projection = Gta2Projection::default();
+    let region = MeshFilter {
+        x_min: 0,
+        x_max: 0,
+        y_min: 0,
+        y_max: 0,
+        z_min: 1,
+        z_max: 2,
+        single_cell: None,
+    };
+    let mesh = extract_mesh_with_projection_filtered(&map, projection, region);
+    assert_eq!(mesh.cells, 2); // id-0/air and out-of-range cells omitted
+    assert_eq!(mesh.emitted_cells, 2);
+
+    let single = MeshFilter {
+        single_cell: Some([0, 0, 1]),
+        ..MeshFilter::default()
+    };
+    let mesh = extract_mesh_with_projection_filtered(&map, projection, single);
+    assert_eq!(mesh.cells, 1);
+    assert_eq!(mesh.emitted_cells, 1);
+
+    let mut reset = region;
+    reset.reset();
+    assert_eq!(reset, MeshFilter::default());
+    let mesh = extract_mesh_with_projection_filtered(&map, projection, reset);
+    assert_eq!(mesh.cells, 4); // three cells in column x=0 + one in column x=1
+}
+
+#[test]
 fn output_is_deterministic() {
     let map = one_block_map(full_block());
     assert_eq!(extract_mesh(&map), extract_mesh(&map));

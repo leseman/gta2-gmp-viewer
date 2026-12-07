@@ -155,6 +155,30 @@ fn render_with_events(mesh: &Mesh3D, events: Vec<egui::Event>) -> OrbitCamera {
 }
 
 #[test]
+fn arrow_left_and_right_move_map_in_requested_directions() {
+    let mesh = Mesh3D::default();
+    let original = camera().target;
+    let rect = rect();
+    let before = project_point(original, &camera(), rect).unwrap();
+
+    let left_camera = render_with_events(&mesh, vec![key_event(egui::Key::ArrowLeft)]);
+    let left = project_point(original, &left_camera, rect).unwrap();
+    assert!(left.screen.x < before.screen.x, "left arrow moves map left");
+    assert!(left.screen.y == before.screen.y || (left.screen.y - before.screen.y).abs() < 1e-4);
+
+    let right_camera = render_with_events(&mesh, vec![key_event(egui::Key::ArrowRight)]);
+    let right = project_point(original, &right_camera, rect).unwrap();
+    assert!(
+        right.screen.x > before.screen.x,
+        "right arrow moves map right"
+    );
+    assert!(
+        ((left.screen.x - before.screen.x).abs() - (right.screen.x - before.screen.x).abs()).abs()
+            < 1e-3
+    );
+}
+
+#[test]
 fn arrow_keys_move_map_and_pinch_and_plus_minus_zoom() {
     let mesh = Mesh3D::default();
 
@@ -182,6 +206,50 @@ fn arrow_keys_move_map_and_pinch_and_plus_minus_zoom() {
 
     let equals_zoom_in = render_with_events(&mesh, vec![key_event(egui::Key::Equals)]).distance;
     assert!(equals_zoom_in < original_distance);
+}
+
+#[test]
+fn solid_mode_renders_empty_and_populated_meshes_without_panic() {
+    let empty_output = render_solid(&Mesh3D::default());
+    assert!(!empty_output.shapes.is_empty());
+
+    let mut mesh = Mesh3D::default();
+    mesh.push_quad(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ],
+        FaceKind::Lid,
+    );
+    let output = render_solid(&mesh);
+    assert!(!output.shapes.is_empty());
+}
+
+fn render_solid(mesh: &Mesh3D) -> egui::FullOutput {
+    let ctx = egui::Context::default();
+    let mut camera = camera();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        render_mesh_with_mode(ui, mesh, &mut camera, RenderMode::Solid);
+    });
+    output.textures_delta.clear();
+    output
+}
+
+#[test]
+fn near_plane_clipping_preserves_visible_triangle_and_rejects_hidden_triangle() {
+    let hidden = [[0.0, 0.0, -1.0], [1.0, 0.0, -2.0], [0.0, 1.0, -3.0]];
+    assert!(clip_polygon_near(&hidden).is_empty());
+
+    let inside = [[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]];
+    let inside_clipped = clip_polygon_near(&inside);
+    assert_eq!(inside_clipped.len(), 3);
+
+    let crossing = [[0.0, 0.0, -1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]];
+    let crossing_clipped = clip_polygon_near(&crossing);
+    assert!(crossing_clipped.len() >= 3);
+    assert!(crossing_clipped.iter().all(|point| point[2] >= NEAR - 1e-5));
 }
 
 #[test]

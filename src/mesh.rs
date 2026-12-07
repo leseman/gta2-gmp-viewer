@@ -16,6 +16,48 @@ pub use slopes::Gta2Projection;
 
 pub type Point3 = [f32; 3];
 
+/// Inclusive cell filters for accurate mesh extraction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeshFilter {
+    pub x_min: i32,
+    pub x_max: i32,
+    pub y_min: i32,
+    pub y_max: i32,
+    pub z_min: i32,
+    pub z_max: i32,
+    /// When set, ignore all region limits and emit only this `(x,y,z)` cell.
+    pub single_cell: Option<[i32; 3]>,
+}
+
+impl Default for MeshFilter {
+    fn default() -> Self {
+        Self {
+            x_min: 0,
+            x_max: 255,
+            y_min: 0,
+            y_max: 255,
+            z_min: 0,
+            z_max: 7,
+            single_cell: None,
+        }
+    }
+}
+
+impl MeshFilter {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn includes_cell(self, x: i32, y: i32, z: i32) -> bool {
+        if let Some(cell) = self.single_cell {
+            return cell == [x, y, z];
+        }
+        (self.x_min..=self.x_max).contains(&x)
+            && (self.y_min..=self.y_max).contains(&y)
+            && (self.z_min..=self.z_max).contains(&z)
+    }
+}
+
 /// Which side of a block a quad belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(dead_code)] // Diagonal variants are reserved for accurate slope extraction.
@@ -269,6 +311,14 @@ pub fn extract_mesh_with_flat_camera(map: &GmpMap, cam_x: f32, cam_y: f32) -> Me
 }
 
 pub fn extract_mesh_with_projection(map: &GmpMap, projection: Gta2Projection) -> Mesh3D {
+    extract_mesh_with_projection_filtered(map, projection, MeshFilter::default())
+}
+
+pub fn extract_mesh_with_projection_filtered(
+    map: &GmpMap,
+    projection: Gta2Projection,
+    filter: MeshFilter,
+) -> Mesh3D {
     let mut mesh = Mesh3D::default();
 
     for (column_index, column) in map.columns.iter().enumerate() {
@@ -282,13 +332,16 @@ pub fn extract_mesh_with_projection(map: &GmpMap, projection: Gta2Projection) ->
             if block_id == 0 {
                 continue;
             }
+            let cell_z = i32::from(column.offset) + slot as i32;
+            if !filter.includes_cell(cell_x, cell_y, cell_z) {
+                continue;
+            }
             mesh.cells += 1;
             let block_id = usize::from(block_id);
             let Some(block) = map.blocks.get(block_id) else {
                 mesh.skipped_cells += 1;
                 continue;
             };
-            let cell_z = i32::from(column.offset) + slot as i32;
             let cell = [cell_x as f32, cell_y as f32, cell_z as f32];
 
             slopes::emit_block(&mut mesh, block, cell, projection);

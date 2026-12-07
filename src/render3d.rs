@@ -111,6 +111,22 @@ pub struct ProjectedVertex {
     pub depth: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RenderMode {
+    #[default]
+    Wireframe,
+    Solid,
+}
+
+impl RenderMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Wireframe => "Wireframe",
+            Self::Solid => "Solid shaded",
+        }
+    }
+}
+
 pub fn project_point(
     point: Point3,
     camera: &OrbitCamera,
@@ -120,25 +136,9 @@ pub fn project_point(
         return None;
     }
 
-    let relative = sub(point, camera.eye());
-    let (right, up, forward) = camera.basis();
-    let view_x = dot(relative, right);
-    let view_y = dot(relative, up);
-    let view_z = dot(relative, forward);
-    const NEAR: f32 = 0.001;
-    if !view_z.is_finite() || view_z <= NEAR {
-        return None;
-    }
-
-    let focal = rect.height() * 0.5 / (camera.fov_y * 0.5).tan();
-    let center = rect.center();
-    let screen = egui::pos2(
-        center.x + focal * view_x / view_z,
-        center.y - focal * view_y / view_z,
-    );
-    if !screen.x.is_finite() || !screen.y.is_finite() || !view_z.is_finite() {
-        return None;
-    }
+    let view = camera_space(point, *camera);
+    let screen = project_view(view, rect, camera.fov_y)?;
+    let view_z = view[2];
     Some(ProjectedVertex {
         screen,
         depth: view_z,
@@ -146,7 +146,17 @@ pub fn project_point(
 }
 
 /// Render a cached mesh. Returns the viewport response.
+#[cfg(test)]
 pub fn render_mesh(ui: &mut egui::Ui, mesh: &Mesh3D, camera: &mut OrbitCamera) -> egui::Response {
+    render_mesh_with_mode(ui, mesh, camera, RenderMode::Wireframe)
+}
+
+pub fn render_mesh_with_mode(
+    ui: &mut egui::Ui,
+    mesh: &Mesh3D,
+    camera: &mut OrbitCamera,
+    render_mode: RenderMode,
+) -> egui::Response {
     let available = ui.available_size();
     let size = egui::vec2(available.x.max(320.0), available.y.max(240.0));
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
@@ -230,15 +240,20 @@ pub fn render_mesh(ui: &mut egui::Ui, mesh: &Mesh3D, camera: &mut OrbitCamera) -
     render_axes(&painter, mesh.bounds, camera, rect);
     render_bounding_box(&painter, mesh.bounds, camera, rect);
 
-    let mesh_color = egui::Color32::from_rgb(220, 230, 240);
-    for edge in &mesh.edges {
-        draw_edge(
-            &painter,
-            rect,
-            camera,
-            [edge.a, edge.b],
-            stroke_for_face(edge.face, mesh_color),
-        );
+    match render_mode {
+        RenderMode::Wireframe => {
+            let mesh_color = egui::Color32::from_rgb(220, 230, 240);
+            for edge in &mesh.edges {
+                draw_edge(
+                    &painter,
+                    rect,
+                    camera,
+                    [edge.a, edge.b],
+                    stroke_for_face(edge.face, mesh_color),
+                );
+            }
+        }
+        RenderMode::Solid => render_solid_mesh(&painter, rect, mesh, camera),
     }
 
     let stats = mesh.stats();
@@ -296,6 +311,170 @@ pub fn face_color(face: FaceKind) -> egui::Color32 {
 fn stroke_for_face(face: FaceKind, base: egui::Color32) -> egui::Stroke {
     let colour = face_color(face).lerp_to_gamma(base, 0.45);
     egui::Stroke::new(0.65, colour)
+}
+
+const NEAR: f32 = 0.001;
+
+fn camera_space(point: Point3, camera: OrbitCamera) -> Point3 {
+    let relative = sub(point, camera.eye());
+    let (right, up, forward) = camera.basis();
+    [
+        dot(relative, right),
+        dot(relative, up),
+        dot(relative, forward),
+    ]
+}
+
+fn project_view(view: Point3, rect: egui::Rect, fov_y: f32) -> Option<egui::Pos2> {
+    if !view.iter().all(|value| value.is_finite()) || view[2] <= NEAR {
+        return None;
+    }
+    let focal = rect.height() * 0.5 / (fov_y * 0.5).tan();
+    let center = rect.center();
+    let screen = egui::pos2(
+        center.x + focal * view[0] / view[2],
+        center.y - focal * view[1] / view[2],
+    );
+    if screen.x.is_finite() && screen.y.is_finite() {
+        Some(screen)
+    } else {
+        None
+    }
+}
+
+/// Clip a polygon in camera space against `view_z >= NEAR`.
+fn clip_polygon_near(input: &[Point3]) -> Vec<Point3> {
+    if input.is_empty() {
+        return Vec::new();
+    }
+    let mut output = Vec::new();
+    let mut previous = *input.last().unwrap();
+    let mut previous_inside = previous[2] >= NEAR;
+    for &current in input {
+        let current_inside = current[2] >= NEAR;
+        if current_inside != previous_inside {
+            let denominator = current[2] - previous[2];
+            if denominator.abs() > f32::EPSILON {
+                let t = ((NEAR - previous[2]) / denominator).clamp(0.0, 1.0);
+                let intersection = [
+                    previous[0] + (current[0] - previous[0]) * t,
+                    previous[1] + (current[1] - previous[1]) * t,
+                    previous[2] + (current[2] - previous[2]) * t,
+                ];
+                output.push(intersection);
+            }
+        }
+        if current_inside {
+            output.push(current);
+        }
+        previous = current;
+        previous_inside = current_inside;
+    }
+    output
+}
+
+struct SolidTriangle {
+    points: [egui::Pos2; 3],
+    depth: f32,
+    color: egui::Color32,
+}
+
+fn render_solid_mesh(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    mesh: &Mesh3D,
+    camera: &OrbitCamera,
+) {
+    let mut triangles = Vec::new();
+    for (triangle_index, source_indices) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
+        let mut world = [[0.0; 3]; 3];
+        let mut view = [[0.0; 3]; 3];
+        let mut valid = true;
+        for corner in 0..3 {
+            let Some(vertex) = mesh.vertices.get(source_indices[corner] as usize) else {
+                valid = false;
+                break;
+            };
+            world[corner] = vertex.position;
+            view[corner] = camera_space(vertex.position, *camera);
+        }
+        if !valid {
+            continue;
+        }
+
+        let clipped = clip_polygon_near(&view);
+        if clipped.len() < 3 {
+            continue;
+        }
+        let mut screen_polygon = Vec::with_capacity(clipped.len());
+        let mut depths = Vec::with_capacity(clipped.len());
+        let mut projected_ok = true;
+        for point in &clipped {
+            if let Some(screen) = project_view(*point, rect, camera.fov_y) {
+                screen_polygon.push(screen);
+                depths.push(point[2]);
+            } else {
+                projected_ok = false;
+                break;
+            }
+        }
+        if !projected_ok || screen_polygon.len() < 3 {
+            continue;
+        }
+
+        let face = mesh
+            .triangle_faces
+            .get(triangle_index)
+            .copied()
+            .unwrap_or(FaceKind::Lid);
+        let color = shaded_face_color(face, world);
+        let average_depth = depths.iter().sum::<f32>() / depths.len() as f32;
+        for corner in 1..screen_polygon.len() - 1 {
+            triangles.push(SolidTriangle {
+                points: [
+                    screen_polygon[0],
+                    screen_polygon[corner],
+                    screen_polygon[corner + 1],
+                ],
+                depth: average_depth,
+                color,
+            });
+        }
+    }
+
+    // No GPU depth buffer: paint far triangles first. Correctly rendering
+    // intersecting surfaces would require GPU depth testing.
+    triangles.sort_by(|a, b| {
+        b.depth
+            .partial_cmp(&a.depth)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    for triangle in triangles {
+        painter.add(egui::Shape::convex_polygon(
+            triangle.points.to_vec(),
+            triangle.color,
+            egui::Stroke::NONE,
+        ));
+    }
+}
+
+fn shaded_face_color(face: FaceKind, world: [Point3; 3]) -> egui::Color32 {
+    let normal = normalize(cross(sub(world[1], world[0]), sub(world[2], world[0])))
+        .unwrap_or([0.0, 0.0, 1.0]);
+    let light = normalize([-0.4, -0.5, 1.0]).unwrap_or([0.0, 0.0, 1.0]);
+    let intensity = 0.42 + 0.58 * dot(normal, light).max(0.0);
+    scale_color(face_color(face), intensity.clamp(0.0, 1.0))
+}
+
+fn scale_color(color: egui::Color32, factor: f32) -> egui::Color32 {
+    let rgba = color.to_srgba_unmultiplied();
+    let channel = |value: u8| ((f32::from(value) * factor).round() as u8).clamp(0, 255);
+    egui::Color32::from_rgba_unmultiplied(
+        channel(rgba[0]),
+        channel(rgba[1]),
+        channel(rgba[2]),
+        rgba[3],
+    )
 }
 
 fn render_grid(

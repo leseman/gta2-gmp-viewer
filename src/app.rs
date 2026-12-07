@@ -1,8 +1,11 @@
 //! Application state and egui scaffold.
 
 use crate::inventory::{inspect_container, GmpInventory, MapSummary};
-use crate::mesh::{extract_mesh_with_projection, Gta2Projection, Mesh3D};
-use crate::render3d::{render_mesh, OrbitCamera};
+use crate::mesh::{
+    extract_mesh_with_projection, extract_mesh_with_projection_filtered, Gta2Projection, Mesh3D,
+    MeshFilter,
+};
+use crate::render3d::{render_mesh_with_mode, OrbitCamera, RenderMode};
 use eframe::egui;
 use gta2_rs::map::{face_flat, GmpMap};
 use std::path::{Path, PathBuf};
@@ -54,6 +57,10 @@ pub struct App {
     error: Option<String>,
     status: Option<String>,
     camera: OrbitCamera,
+    render_mode: RenderMode,
+    filter: MeshFilter,
+    rendered_mesh: Mesh3D,
+    rendered_mesh_dirty: bool,
 }
 
 impl App {
@@ -65,6 +72,10 @@ impl App {
             error: None,
             status: Some("Choose a GTA2 .GMP map; no game data is bundled.".to_string()),
             camera: OrbitCamera::default(),
+            render_mode: RenderMode::Wireframe,
+            filter: MeshFilter::default(),
+            rendered_mesh: Mesh3D::default(),
+            rendered_mesh_dirty: false,
         };
         if let Some(path) = initial_path {
             app.load_path(path);
@@ -90,6 +101,7 @@ impl App {
                 self.loaded = Some(loaded);
                 self.error = None;
                 self.camera.fit(mesh_bounds);
+                self.rebuild_rendered_mesh();
             }
             Err(error) => {
                 self.loaded = None;
@@ -153,6 +165,114 @@ impl App {
                 self.reload();
             }
         });
+    }
+
+    fn render_mode_controls(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Render");
+        ui.horizontal(|ui| {
+            ui.radio_value(
+                &mut self.render_mode,
+                RenderMode::Wireframe,
+                RenderMode::Wireframe.label(),
+            );
+            ui.radio_value(
+                &mut self.render_mode,
+                RenderMode::Solid,
+                RenderMode::Solid.label(),
+            );
+        });
+        ui.small(match self.render_mode {
+            RenderMode::Wireframe => "Accurate triangulated mesh edges.",
+            RenderMode::Solid => {
+                "Flat shaded; back-to-front painter order; near clipping; no GPU depth."
+            }
+        });
+    }
+
+    fn render_filters(&mut self, ui: &mut egui::Ui) {
+        let mut filter = self.filter;
+        let original = filter;
+
+        ui.heading("Filters");
+        ui.add(
+            egui::Slider::new(&mut filter.x_min, 0..=255)
+                .text("X min")
+                .clamping(egui::SliderClamping::Always),
+        );
+        ui.add(
+            egui::Slider::new(&mut filter.x_max, 0..=255)
+                .text("X max")
+                .clamping(egui::SliderClamping::Always),
+        );
+        ui.add(
+            egui::Slider::new(&mut filter.y_min, 0..=255)
+                .text("Y min")
+                .clamping(egui::SliderClamping::Always),
+        );
+        ui.add(
+            egui::Slider::new(&mut filter.y_max, 0..=255)
+                .text("Y max")
+                .clamping(egui::SliderClamping::Always),
+        );
+        ui.add(
+            egui::Slider::new(&mut filter.z_min, 0..=7)
+                .text("Z min")
+                .clamping(egui::SliderClamping::Always),
+        );
+        ui.add(
+            egui::Slider::new(&mut filter.z_max, 0..=7)
+                .text("Z max")
+                .clamping(egui::SliderClamping::Always),
+        );
+
+        if filter.x_min > filter.x_max {
+            filter.x_min = filter.x_max;
+        }
+        if filter.y_min > filter.y_max {
+            filter.y_min = filter.y_max;
+        }
+        if filter.z_min > filter.z_max {
+            filter.z_min = filter.z_max;
+        }
+
+        ui.separator();
+        let mut single_enabled = filter.single_cell.is_some();
+        ui.checkbox(&mut single_enabled, "Single cell");
+        let mut single_cell = filter.single_cell.unwrap_or([0, 0, 0]);
+        if single_enabled {
+            ui.horizontal(|ui| {
+                ui.label("X");
+                ui.add(egui::DragValue::new(&mut single_cell[0]).range(0..=255));
+            });
+            ui.horizontal(|ui| {
+                ui.label("Y");
+                ui.add(egui::DragValue::new(&mut single_cell[1]).range(0..=255));
+            });
+            ui.horizontal(|ui| {
+                ui.label("Z");
+                ui.add(egui::DragValue::new(&mut single_cell[2]).range(0..=7));
+            });
+            filter.single_cell = Some(single_cell);
+        } else {
+            filter.single_cell = None;
+        }
+
+        if ui.button("Reset filters").clicked() {
+            filter.reset();
+        }
+
+        if filter != original {
+            self.filter = filter;
+            self.rendered_mesh_dirty = true;
+        }
+
+        if let Some(cell) = filter.single_cell {
+            if let Some(loaded) = &self.loaded {
+                ui.separator();
+                ui.heading("Cell inspection");
+                render_cell_inspection(ui, &loaded.map, cell);
+            }
+        }
     }
 
     fn map_panel(&mut self, ui: &mut egui::Ui) {
@@ -287,6 +407,13 @@ impl App {
                     ui.small(label);
                 }
             });
+
+        ui.add_space(12.0);
+        ui.separator();
+        self.render_mode_controls(ui);
+        ui.add_space(8.0);
+        ui.separator();
+        self.render_filters(ui);
     }
 
     /// Rebuild only maps that need GTA2 `flat` culling, and only when the
@@ -317,16 +444,41 @@ impl App {
         };
         loaded.mesh = extract_mesh_with_projection(&loaded.map, projection);
         loaded.mesh_flat_camera = flat_camera;
+        self.rendered_mesh_dirty = true;
+    }
+
+    fn current_mesh_projection(&self, flat_camera: [f32; 2]) -> Gta2Projection {
+        Gta2Projection {
+            cam_x: flat_camera[0],
+            cam_y: flat_camera[1],
+            cam_z: self.camera.target[2],
+            screen_scale: 1.0,
+            center_x: 0.0,
+            center_y: 0.0,
+        }
+    }
+
+    fn rebuild_rendered_mesh(&mut self) {
+        let Some(loaded) = &self.loaded else {
+            self.rendered_mesh = Mesh3D::default();
+            self.rendered_mesh_dirty = false;
+            return;
+        };
+        let projection =
+            self.current_mesh_projection([self.camera.target[0], self.camera.target[1]]);
+        self.rendered_mesh =
+            extract_mesh_with_projection_filtered(&loaded.map, projection, self.filter);
+        self.rendered_mesh_dirty = false;
     }
 
     fn viewport(&mut self, ui: &mut egui::Ui) {
         egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("Mesh");
-                if let Some(loaded) = &self.loaded {
-                    let stats = loaded.mesh.stats();
-                    let bounds = loaded.mesh.bounds;
-                    let skipped = loaded.mesh.skipped_cells;
+                if self.loaded.is_some() {
+                    let stats = self.rendered_mesh.stats();
+                    let bounds = self.rendered_mesh.bounds;
+                    let skipped = self.rendered_mesh.skipped_cells;
                     ui.separator();
                     ui.small(format!(
                         "{} triangles · {} vertices · {} edges · {skipped} unresolved cell(s)",
@@ -353,9 +505,11 @@ impl App {
             ui.separator();
 
             self.sync_mesh_with_camera();
-            if let Some(loaded) = &self.loaded {
-                let mesh = &loaded.mesh;
-                render_mesh(ui, mesh, &mut self.camera);
+            if self.rendered_mesh_dirty {
+                self.rebuild_rendered_mesh();
+            }
+            if self.loaded.is_some() {
+                render_mesh_with_mode(ui, &self.rendered_mesh, &mut self.camera, self.render_mode);
             } else if let Some(error) = &self.error {
                 ui.colored_label(egui::Color32::LIGHT_RED, error);
             } else {
@@ -397,6 +551,87 @@ impl eframe::App for App {
             });
 
         self.viewport(ui);
+    }
+}
+
+fn block_id_at(map: &GmpMap, cell: [i32; 3]) -> Option<u16> {
+    let [x, y, z] = cell;
+    if !(0..256).contains(&x) || !(0..256).contains(&y) || !(0..8).contains(&z) {
+        return None;
+    }
+    let column = map.columns[(y as usize) * 256 + x as usize].as_ref()?;
+    let slot = z - i32::from(column.offset);
+    if slot < 0 {
+        return None;
+    }
+    column.block_ids.get(slot as usize).copied()
+}
+
+fn render_cell_inspection(ui: &mut egui::Ui, map: &GmpMap, cell: [i32; 3]) {
+    let [x, y, z] = cell;
+    stat_row(ui, "Cell", format!("x={x} y={y} z={z}"));
+    let Some(block_id) = block_id_at(map, cell) else {
+        ui.small("No block at this cell.");
+        return;
+    };
+    if block_id == 0 {
+        ui.small("Explicit air slot.");
+        return;
+    }
+    stat_row(ui, "Block id", block_id.to_string());
+    let Some(block) = map.blocks.get(usize::from(block_id)) else {
+        ui.colored_label(egui::Color32::LIGHT_RED, "Unresolved block id.");
+        return;
+    };
+
+    stat_row(ui, "Slope type", block.slope_type.to_string());
+    stat_row(ui, "Slope index", (block.slope_type >> 2).to_string());
+    stat_row(ui, "Slope kind", slope_kind_name(block.slope_type));
+    stat_row(ui, "Ground type", (block.slope_type & 3).to_string());
+    stat_row(ui, "Arrows", format!("0x{:02X}", block.arrows));
+    stat_row(
+        ui,
+        "Left tile",
+        gta2_rs::map::face_tile(block.left).to_string(),
+    );
+    stat_row(
+        ui,
+        "Right tile",
+        gta2_rs::map::face_tile(block.right).to_string(),
+    );
+    stat_row(
+        ui,
+        "Top tile",
+        gta2_rs::map::face_tile(block.top).to_string(),
+    );
+    stat_row(
+        ui,
+        "Bottom tile",
+        gta2_rs::map::face_tile(block.bottom).to_string(),
+    );
+    stat_row(
+        ui,
+        "Lid tile",
+        gta2_rs::map::face_tile(block.lid).to_string(),
+    );
+    stat_row(ui, "Left raw", format!("0x{:04X}", block.left));
+    stat_row(ui, "Right raw", format!("0x{:04X}", block.right));
+    stat_row(ui, "Top raw", format!("0x{:04X}", block.top));
+    stat_row(ui, "Bottom raw", format!("0x{:04X}", block.bottom));
+    stat_row(ui, "Lid raw", format!("0x{:04X}", block.lid));
+}
+
+pub fn slope_kind_name(slope_type: u8) -> &'static str {
+    match slope_type >> 2 {
+        0 => "ordinary",
+        1..=8 => "half-height gradient",
+        9..=40 => "eighth-height gradient",
+        41..=44 => "full-height gradient",
+        45..=48 => "diagonal wall",
+        49..=52 => "triangular diagonal",
+        53..=61 => "partial block",
+        62 => "reserved",
+        _ => "slope in block above",
     }
 }
 
