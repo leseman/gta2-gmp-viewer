@@ -531,6 +531,82 @@ fn selected_block_inspection_has_positions_and_slope_type() {
     }
 }
 
+#[test]
+fn road_block_inspection_shows_green_and_red_arrow_directions() {
+    let ctx = egui::Context::default();
+    let mut map = GmpMap {
+        base: vec![[0; 256]; 256],
+        columns: vec![None; 256 * 256],
+        blocks: vec![
+            gta2_rs::map::BlockInfo {
+                left: 0,
+                right: 0,
+                top: 0,
+                bottom: 0,
+                lid: 0,
+                arrows: 0,
+                slope_type: 0,
+            },
+            gta2_rs::map::BlockInfo {
+                left: 0,
+                right: 0,
+                top: 0,
+                bottom: 0,
+                lid: 1,
+                arrows: 0xA5,
+                slope_type: 1, // road; no slope
+            },
+        ],
+        lights: Vec::new(),
+        tile_animations: Vec::new(),
+        map_objects: Vec::new(),
+        zones: Vec::new(),
+        zone_info_indices: Vec::new(),
+        zone_infos: Vec::new(),
+    };
+    map.columns[256 + 1] = Some(gta2_rs::map::Column {
+        height: 1,
+        offset: 0,
+        block_ids: vec![1],
+    });
+
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        render_cell_inspection(ui, &map, [1, 1, 0]);
+    });
+    output.textures_delta.clear();
+
+    let mut rendered = String::new();
+    for clipped in &output.shapes {
+        collect_shape_text(&clipped.shape, &mut rendered);
+    }
+    assert!(rendered.contains("Green arrows\nleft, up\n"), "{rendered}");
+    assert!(rendered.contains("Red arrows\nright, down\n"), "{rendered}");
+    assert!(rendered.contains("Arrows raw\n0xA5\n"), "{rendered}");
+}
+
+#[test]
+fn local_real_bil_cell_136_101_6_lid_tile_when_test_data_is_set() {
+    let Some(root) = std::env::var_os("GMP_VIEWER_TEST_DATA") else {
+        return;
+    };
+    let root = PathBuf::from(root);
+    let Ok(data) = std::fs::read(root.join("bil.gmp")) else {
+        return;
+    };
+    let map = gta2_rs::map::parse_gmp(&data).unwrap();
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        render_cell_inspection(ui, &map, [136, 101, 6]);
+    });
+    output.textures_delta.clear();
+
+    let mut rendered = String::new();
+    for clipped in &output.shapes {
+        collect_shape_text(&clipped.shape, &mut rendered);
+    }
+    assert!(rendered.contains("Lid tile\n54\n"), "{rendered}");
+}
+
 fn collect_shape_text(shape: &egui::Shape, output: &mut String) {
     match shape {
         egui::Shape::Text(text) => {

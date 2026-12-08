@@ -22,6 +22,28 @@ pub(super) fn render_cell_inspection_placeholder(ui: &mut egui::Ui) {
     stat_row(ui, "Slope type", "—");
 }
 
+/// Directions encoded in one arrow nibble, in display order.
+pub(super) fn arrow_direction_label(arrows: u8) -> String {
+    let mut directions = Vec::new();
+    if arrows & 0x01 != 0 {
+        directions.push("left");
+    }
+    if arrows & 0x02 != 0 {
+        directions.push("right");
+    }
+    if arrows & 0x04 != 0 {
+        directions.push("up");
+    }
+    if arrows & 0x08 != 0 {
+        directions.push("down");
+    }
+    if directions.is_empty() {
+        "none".to_string()
+    } else {
+        directions.join(", ")
+    }
+}
+
 pub(super) fn render_cell_inspection(ui: &mut egui::Ui, map: &GmpMap, cell: [i32; 3]) {
     let [x, y, z] = cell;
     stat_row(ui, "X pos", x.to_string());
@@ -45,7 +67,15 @@ pub(super) fn render_cell_inspection(ui: &mut egui::Ui, map: &GmpMap, cell: [i32
     stat_row(ui, "Slope index", (block.slope_type >> 2).to_string());
     stat_row(ui, "Slope kind", slope_kind_name(block.slope_type));
     stat_row(ui, "Ground type", (block.slope_type & 3).to_string());
-    stat_row(ui, "Arrows", format!("0x{:02X}", block.arrows));
+    if block.block_type() == gta2_rs::map::BlockType::Road {
+        stat_row(
+            ui,
+            "Green arrows",
+            arrow_direction_label(block.arrows & 0x0F),
+        );
+        stat_row(ui, "Red arrows", arrow_direction_label(block.arrows >> 4));
+    }
+    stat_row(ui, "Arrows raw", format!("0x{:02X}", block.arrows));
     stat_row(
         ui,
         "Left tile",
@@ -89,5 +119,22 @@ pub fn slope_kind_name(slope_type: u8) -> &'static str {
         53..=61 => "partial block",
         62 => "reserved",
         _ => "slope in block above",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrow_direction_label_lists_left_right_up_down() {
+        assert_eq!(arrow_direction_label(0), "none");
+        assert_eq!(arrow_direction_label(0x01), "left");
+        assert_eq!(arrow_direction_label(0x02), "right");
+        assert_eq!(arrow_direction_label(0x04), "up");
+        assert_eq!(arrow_direction_label(0x08), "down");
+        assert_eq!(arrow_direction_label(0x0F), "left, right, up, down");
+        assert_eq!(arrow_direction_label(0x05), "left, up");
+        assert_eq!(arrow_direction_label(0x0A), "right, down");
     }
 }

@@ -37,8 +37,10 @@ Cmd-0/1, Cmd-I, and Cmd-D. The collapsible
 sidebar contains **Selected block**. The permanent **Selected
 block** pane shows **X pos**, **Y pos**,
 **Z pos**, **Slope type**, slope kind, block id, and face details after clicking
-a rendered block or choosing **Edit → Go to**; clicking empty space clears a
-clicked selection. Selection and source-cell highlighting are preserved while
+a rendered block or choosing **Edit → Go to**; road blocks also show which
+**left / right / up / down** directions are set on the **green** and **red**
+arrows (with the raw arrow byte). Clicking empty space clears a clicked
+selection. Selection and source-cell highlighting are preserved while
 rendering, cleared when filters change or a map is loaded/closed/reloaded.
 Additional data can move into menus in later releases.
 
