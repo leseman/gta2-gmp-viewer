@@ -534,13 +534,20 @@ impl App {
     }
 
     fn viewport_title(&self) -> String {
-        if let Some(loaded) = &self.loaded {
-            return file_name(&loaded.path);
+        let map_name = if let Some(loaded) = &self.loaded {
+            file_name(&loaded.path)
+        } else if let Some(path) = &self.loaded_path {
+            file_name(path)
+        } else {
+            return "No map loaded".to_string();
+        };
+
+        let mut title = format!("Map: {map_name}");
+        if let Some(style) = &self.style {
+            title.push_str(" | Style: ");
+            title.push_str(&style.name);
         }
-        if let Some(path) = &self.loaded_path {
-            return file_name(path);
-        }
-        "No map loaded".to_string()
+        title
     }
 
     fn viewport(&mut self, ui: &mut egui::Ui) {

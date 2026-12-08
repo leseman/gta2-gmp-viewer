@@ -86,37 +86,6 @@ pub(super) fn render_cell_inspection_with_style(
         stat_row(ui, "Red arrows", arrow_direction_label(block.arrows >> 4));
     }
     stat_row(ui, "Arrows raw", format!("0x{:02X}", block.arrows));
-    stat_row(
-        ui,
-        "Left tile",
-        gta2_rs::map::face_tile(block.left).to_string(),
-    );
-    stat_row(
-        ui,
-        "Right tile",
-        gta2_rs::map::face_tile(block.right).to_string(),
-    );
-    stat_row(
-        ui,
-        "Top tile",
-        gta2_rs::map::face_tile(block.top).to_string(),
-    );
-    stat_row(
-        ui,
-        "Bottom tile",
-        gta2_rs::map::face_tile(block.bottom).to_string(),
-    );
-    stat_row(
-        ui,
-        "Lid tile",
-        gta2_rs::map::face_tile(block.lid).to_string(),
-    );
-    stat_row(ui, "Left raw", format!("0x{:04X}", block.left));
-    stat_row(ui, "Right raw", format!("0x{:04X}", block.right));
-    stat_row(ui, "Top raw", format!("0x{:04X}", block.top));
-    stat_row(ui, "Bottom raw", format!("0x{:04X}", block.bottom));
-    stat_row(ui, "Lid raw", format!("0x{:04X}", block.lid));
-
     render_block_net(ui, *block, style_texture);
 }
 
@@ -137,8 +106,6 @@ fn render_block_net(
     const EXTENT: f32 = CELL * 3.0 + SPACING * 2.0;
 
     ui.add_space(8.0);
-    ui.small("Unfolded block");
-
     let (rect, _) = ui.allocate_exact_size(egui::vec2(EXTENT, EXTENT), egui::Sense::hover());
     let origin = rect.left_top();
     let cell_rect = |column: f32, row: f32| {

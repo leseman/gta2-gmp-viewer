@@ -5,8 +5,9 @@ A standalone, read-only viewer for GTA2 `.GMP` map files. It renders cached
 reset, fit, arrow-key movement across the map, `F` fit / `R` reset, face colours,
 grid/axes, bounding box,
 inclusive x/y region and z-layer filters, cell inspection, **Edit → Go to**,
-**Edit → Map dimensions**, and filter reset. The map heading shows the opened
-file name; mesh statistics are in **Show map info**.
+**Edit → Map dimensions**, and filter reset. The map heading shows
+`Map: <map name>` plus `Style: <style name>` when a style is loaded; mesh
+statistics are in **Show map info**.
 
 Menu bar:
 
@@ -39,7 +40,7 @@ block** pane shows **X pos**, **Y pos**,
 **Z pos**, **Slope type**, slope kind, block id, and face details after clicking
 a rendered block or choosing **Edit → Go to**; road blocks also show which
 **left / right / up / down** directions are set on the **green** and **red**
-arrows (with the raw arrow byte). The bottom **Unfolded block** shows the actual
+arrows (with the raw arrow byte). The bottom cube net shows the actual
 **Top**, **Left**, **Lid**, **Right**, and **Bottom** tiles in a cube-net
 layout: Top above Lid, Bottom below Lid, Left/Right beside Lid; empty or
 non-rendered tiles show `—`. With no style loaded, numeric tile ids are shown

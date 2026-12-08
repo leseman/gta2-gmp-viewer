@@ -214,11 +214,18 @@ fn close_map_clears_loaded_rendered_error_state_and_camera() {
 }
 
 #[test]
-fn viewport_title_uses_opened_file_name_instead_of_mesh() {
+fn viewport_title_uses_opened_file_names_and_loaded_style() {
     let mut app = App::new(None);
     assert_eq!(app.viewport_title(), "No map loaded");
     app.loaded_path = Some(PathBuf::from("/maps/wil.gmp"));
-    assert_eq!(app.viewport_title(), "wil.gmp");
+    assert_eq!(app.viewport_title(), "Map: wil.gmp");
+    app.style = Some(crate::style::LoadedStyle {
+        path: PathBuf::from("/maps/wil.sty"),
+        name: "wil.sty".to_string(),
+        tiles: Vec::new(),
+        water_tiles: Vec::new(),
+    });
+    assert_eq!(app.viewport_title(), "Map: wil.gmp | Style: wil.sty");
     assert_ne!(app.viewport_title(), "Mesh");
 }
 
@@ -604,7 +611,8 @@ fn local_real_bil_cell_136_101_6_lid_tile_when_test_data_is_set() {
     for clipped in &output.shapes {
         collect_shape_text(&clipped.shape, &mut rendered);
     }
-    assert!(rendered.contains("Lid tile\n54\n"), "{rendered}");
+    assert!(rendered.contains("54\n"), "{rendered}");
+    assert!(!rendered.contains("Lid tile"), "{rendered}");
 }
 
 fn collect_shape_text(shape: &egui::Shape, output: &mut String) {
