@@ -1,0 +1,109 @@
+//! GTA2 `.STY` style-file loading for tile rendering.
+
+use gta2_rs::sty::{StyFile, StyTile};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone)]
+pub struct LoadedStyle {
+    pub path: PathBuf,
+    pub name: String,
+    pub tiles: Vec<StyTile>,
+}
+
+impl LoadedStyle {
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let data = std::fs::read(path)
+            .map_err(|error| format!("could not read style {}: {error}", path.display()))?;
+        let sty = StyFile::parse(&data)
+            .map_err(|error| format!("could not parse style {}: {error}", path.display()))?;
+        let palette_data = sty.extract_palette_data();
+        let tiles = sty
+            .parse_tiles(&palette_data)
+            .map_err(|error| format!("could not decode tiles in {}: {error}", path.display()))?;
+        if tiles.is_empty() {
+            return Err(format!("style {} has no tiles", path.display()));
+        }
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+        Ok(Self {
+            path: path.to_path_buf(),
+            name,
+            tiles,
+        })
+    }
+}
+
+/// Find a case-insensitive `.sty` sibling named after the map (`ste.gmp` ->
+/// `ste.sty`, `wil.gmp` -> `wil.sty`, including `WIL.STY` on case-sensitive
+/// filesystems).
+pub fn matching_style_path(map_path: &Path) -> Option<PathBuf> {
+    let directory = map_path.parent()?;
+    let stem = map_path.file_stem()?.to_string_lossy();
+
+    let entries = std::fs::read_dir(directory).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let extension_is_sty = path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("sty"));
+        let stem_matches = path
+            .file_stem()
+            .map(|name| name.to_string_lossy().eq_ignore_ascii_case(&stem))
+            .unwrap_or(false);
+        if extension_is_sty && stem_matches {
+            return Some(path);
+        }
+    }
+
+    let direct = map_path.with_extension("sty");
+    if direct.is_file() {
+        return Some(direct);
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_released_styles_when_test_data_is_set() {
+        let Some(root) = std::env::var_os("GMP_VIEWER_TEST_DATA") else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        for name in ["wil.sty", "ste.sty", "bil.sty"] {
+            let path = root.join(name);
+            if !path.exists() {
+                continue;
+            }
+            let style = LoadedStyle::load(&path)
+                .unwrap_or_else(|error| panic!("{name} should load: {error}"));
+            assert_eq!(style.tiles.len(), 992, "{name}");
+            assert!(style
+                .tiles
+                .iter()
+                .any(|tile| tile.pixels.iter().any(|p| *p != 0)));
+        }
+    }
+
+    #[test]
+    fn matching_style_name_is_case_insensitive() {
+        let directory = std::env::var_os("TMPDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join(format!("gmp-viewer-style-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let map = directory.join("wil.gmp");
+        let style = directory.join("WIL.STY");
+        std::fs::write(&style, b"").unwrap();
+        assert_eq!(matching_style_path(&map), Some(style.clone()));
+        let _ = std::fs::remove_dir_all(directory);
+    }
+}

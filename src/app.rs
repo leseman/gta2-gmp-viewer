@@ -5,7 +5,7 @@ use crate::mesh::{
     extract_mesh_with_projection, extract_mesh_with_projection_filtered, Bounds3, Gta2Projection,
     Mesh3D, MeshFilter,
 };
-use crate::render3d::{render_mesh_with_mode_and_selection, OrbitCamera, RenderMode};
+use crate::render3d::{render_mesh_with_mode_and_selection_and_style, OrbitCamera, RenderMode};
 use eframe::egui;
 use gta2_rs::map::{face_flat, GmpMap};
 use std::path::{Path, PathBuf};
@@ -119,6 +119,9 @@ pub struct App {
     filter: MeshFilter,
     rendered_mesh: Mesh3D,
     rendered_mesh_dirty: bool,
+    style: Option<crate::style::LoadedStyle>,
+    style_texture: Option<egui::TextureHandle>,
+    style_error: Option<String>,
     recent_paths: Vec<PathBuf>,
     selected_cell: Option<[i32; 3]>,
     show_map_info: bool,
@@ -141,6 +144,9 @@ impl App {
             filter: MeshFilter::default(),
             rendered_mesh: Mesh3D::default(),
             rendered_mesh_dirty: false,
+            style: None,
+            style_texture: None,
+            style_error: None,
             recent_paths: if cfg!(test) {
                 Vec::new()
             } else {
@@ -182,6 +188,9 @@ impl App {
                 self.camera.fit(mesh_bounds);
                 self.rebuild_rendered_mesh();
                 self.remember_recent(path.clone());
+                if self.style.is_none() {
+                    self.try_load_matching_style(&path);
+                }
             }
             Err(error) => {
                 self.loaded = None;
@@ -291,6 +300,51 @@ impl App {
         }
     }
 
+    fn browse_for_style(&mut self) {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Open a GTA2 Style file")
+            .add_filter("GTA2 Style", &["sty", "STY"])
+            .add_filter("All files", &["*"]);
+        let current_directory = self
+            .style
+            .as_ref()
+            .and_then(|style| style.path.parent())
+            .map(Path::to_path_buf)
+            .or_else(|| {
+                self.loaded_path
+                    .as_ref()
+                    .and_then(|path| path.parent())
+                    .map(Path::to_path_buf)
+            });
+        if let Some(directory) = current_directory {
+            dialog = dialog.set_directory(directory);
+        }
+        if let Some(path) = dialog.pick_file() {
+            self.load_style_path(path);
+        }
+    }
+
+    fn load_style_path(&mut self, path: PathBuf) {
+        match crate::style::LoadedStyle::load(&path) {
+            Ok(style) => {
+                self.style = Some(style);
+                self.style_texture = None;
+                self.style_error = None;
+                self.status = Some(format!("Loaded style {}.", path.display()));
+            }
+            Err(error) => {
+                self.style_error = Some(error.clone());
+                self.status = None;
+            }
+        }
+    }
+
+    fn try_load_matching_style(&mut self, map_path: &Path) {
+        if let Some(style_path) = crate::style::matching_style_path(map_path) {
+            self.load_style_path(style_path);
+        }
+    }
+
     fn browse_for_file(&mut self) {
         let mut dialog = rfd::FileDialog::new()
             .set_title("Open a GTA2 GMP map")
@@ -318,6 +372,10 @@ impl App {
             ui.menu_button("File", |ui| {
                 if ui.button("Open map…").clicked() {
                     self.browse_for_file();
+                    ui.close();
+                }
+                if ui.button("Open Style…").clicked() {
+                    self.browse_for_style();
                     ui.close();
                 }
                 ui.menu_button("Open recent", |ui| {
@@ -434,6 +492,11 @@ impl App {
                         RenderMode::Solid,
                         RenderMode::Solid.label(),
                     );
+                    ui.radio_value(
+                        &mut self.render_mode,
+                        RenderMode::Tiles,
+                        RenderMode::Tiles.label(),
+                    );
                 });
             });
 
@@ -461,6 +524,7 @@ impl App {
         for action in actions {
             match action {
                 crate::native_menu::NativeMenuAction::OpenMap => self.browse_for_file(),
+                crate::native_menu::NativeMenuAction::OpenStyle => self.browse_for_style(),
                 crate::native_menu::NativeMenuAction::OpenRecent(index) => {
                     if let Some(path) = self.recent_paths.get(index).cloned() {
                         self.load_path(path);
@@ -498,6 +562,9 @@ impl App {
                 }
                 crate::native_menu::NativeMenuAction::RenderSolid => {
                     self.render_mode = RenderMode::Solid;
+                }
+                crate::native_menu::NativeMenuAction::RenderTiles => {
+                    self.render_mode = RenderMode::Tiles;
                 }
                 crate::native_menu::NativeMenuAction::ShowMapInfo => self.show_map_info = true,
             }
@@ -1075,6 +1142,8 @@ impl App {
             });
             if let Some(error) = &self.error {
                 ui.colored_label(egui::Color32::LIGHT_RED, error);
+            } else if let Some(error) = &self.style_error {
+                ui.colored_label(egui::Color32::LIGHT_RED, error);
             } else if let Some(status) = &self.status {
                 ui.small(status);
             }
@@ -1085,12 +1154,23 @@ impl App {
                 self.rebuild_rendered_mesh();
             }
             if self.loaded.is_some() {
-                let (response, picked_cell) = render_mesh_with_mode_and_selection(
+                if self.style_texture.is_none() {
+                    if let Some(style) = &self.style {
+                        self.style_texture = Some(crate::render3d::build_style_atlas(
+                            ui.ctx(),
+                            &style.tiles,
+                            format!("style-atlas-{}", style.name),
+                        ));
+                    }
+                }
+                let style_texture = self.style_texture.as_ref().map(|texture| texture.id());
+                let (response, picked_cell) = render_mesh_with_mode_and_selection_and_style(
                     ui,
                     &self.rendered_mesh,
                     &mut self.camera,
                     self.render_mode,
                     self.selected_cell,
+                    style_texture,
                 );
                 if response.clicked() {
                     self.selected_cell = picked_cell;

@@ -4,6 +4,7 @@
 //! GTA2-RE's `tile_id != 0 && tile_id < TILE_COUNT` check (identity animation).
 //! No style texture or UV/shading output is needed for raw mesh extraction.
 
+use super::uv::{face_uv, full_quad_ab, triangle_uv};
 use super::{face_drawn, FaceKind, Mesh3D, Point3};
 use gta2_rs::map::{
     face_flat, face_tile, partial_block_rect, slope_gradient, BlockInfo, SlopeDirection,
@@ -243,6 +244,7 @@ fn emit_regular_or_partial(
                 [xf + px0, yf + py1, z_01],
             ],
             FaceKind::Lid,
+            [(px0, py0), (px1, py0), (px1, py1), (px0, py1)],
         );
     }
 
@@ -268,8 +270,7 @@ fn emit_diagonal_wall(
     let se_t = [xf + 1.0, yf + 1.0, top];
     let sw_b = [xf, yf + 1.0, z_bot];
     let sw_t = [xf, yf + 1.0, top];
-    let full = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
-    let _ = full; // UVs are not part of raw mesh output.
+    let full = full_quad_ab();
 
     let p = |w: Point3| projection.project(w);
 
@@ -286,12 +287,13 @@ fn emit_diagonal_wall(
                         block.left,
                         [ne_b, ne_t, sw_t, sw_b],
                         FaceKind::DiagonalLeft,
+                        full,
                     );
                 }
             }
             add_bottom(mesh, block.bottom, cell, 0.0, 1.0, 1.0, 1.0, 1.0);
             let corners = [ne_t, se_t, sw_t, ne_t];
-            add_quad(mesh, block.lid, corners, FaceKind::DiagonalRight);
+            add_quad(mesh, block.lid, corners, FaceKind::DiagonalRight, full);
         }
         46 => {
             // Solid to west/south; cut face north-east.
@@ -305,12 +307,13 @@ fn emit_diagonal_wall(
                         block.right,
                         [nw_t, nw_b, se_b, se_t],
                         FaceKind::DiagonalRight,
+                        full,
                     );
                 }
             }
             add_bottom(mesh, block.bottom, cell, 0.0, 1.0, 1.0, 1.0, 1.0);
             let corners = [nw_t, se_t, se_t, sw_t];
-            add_quad(mesh, block.lid, corners, FaceKind::DiagonalLid);
+            add_quad(mesh, block.lid, corners, FaceKind::DiagonalLid, full);
         }
         47 => {
             // Solid to east/north; cut face south-west.
@@ -323,13 +326,14 @@ fn emit_diagonal_wall(
                         block.left,
                         [nw_b, nw_t, se_t, se_b],
                         FaceKind::DiagonalLeft,
+                        full,
                     );
                 }
             }
             add_right(mesh, block.right, cell, 1.0, 0.0, 1.0, 1.0, 1.0);
             add_top(mesh, block.top, cell, 0.0, 1.0, 0.0, 1.0, 1.0);
             let corners = [nw_t, ne_t, se_t, nw_t];
-            add_quad(mesh, block.lid, corners, FaceKind::DiagonalLid);
+            add_quad(mesh, block.lid, corners, FaceKind::DiagonalLid, full);
         }
         48 => {
             // Solid to west/north; cut face south-east.
@@ -343,12 +347,13 @@ fn emit_diagonal_wall(
                         block.right,
                         [ne_t, ne_b, sw_b, sw_t],
                         FaceKind::DiagonalRight,
+                        full,
                     );
                 }
             }
             add_top(mesh, block.top, cell, 0.0, 1.0, 0.0, 1.0, 1.0);
             let corners = [sw_t, nw_t, ne_t, sw_t];
-            add_quad(mesh, block.lid, corners, FaceKind::DiagonalLeft);
+            add_quad(mesh, block.lid, corners, FaceKind::DiagonalLeft, full);
         }
         _ => unreachable!(),
     }
@@ -362,6 +367,7 @@ fn emit_triangular_diagonal(
     _projection: Gta2Projection,
 ) {
     let [xf, yf, z_bot] = cell;
+    let full = full_quad_ab();
     let special = [0usize, 1, 3, 2][slope_idx - 49];
     let west_corner = special == 0 || special == 3;
     let lidless = face_tile(block.lid) == 0x3FF;
@@ -377,23 +383,29 @@ fn emit_triangular_diagonal(
     let at = |corner: usize, height: f32| [cx[corner], cy[corner], z_bot + height];
     let cut_face = if west_corner { block.left } else { block.right };
 
-    let tri_world: [Point3; 3] = if lidless {
+    let (tri_world, tri_uvs): ([Point3; 3], [(f32, f32); 3]) = if lidless {
         let corners = [peak, (peak + 1) & 3, (peak + 3) & 3];
-        [
-            at(corners[0], 1.0),
-            at(corners[1], 0.0),
-            at(corners[2], 0.0),
-        ]
+        (
+            [
+                at(corners[0], 1.0),
+                at(corners[1], 0.0),
+                at(corners[2], 0.0),
+            ],
+            [(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)],
+        )
     } else {
         let corners = [(special + 1) & 3, special, (special + 3) & 3];
-        [
-            at(corners[0], 1.0),
-            at(corners[1], 0.0),
-            at(corners[2], 1.0),
-        ]
+        (
+            [
+                at(corners[0], 1.0),
+                at(corners[1], 0.0),
+                at(corners[2], 1.0),
+            ],
+            [(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)],
+        )
     };
-
-    let add_cut = |mesh: &mut Mesh3D| add_tri(mesh, cut_face, tri_world);
+    let tri_uvs = tri_uvs.map(|(u, v)| triangle_uv(cut_face, u, v));
+    let add_cut = |mesh: &mut Mesh3D| add_tri(mesh, cut_face, tri_world, tri_uvs);
     let add_away_wall = |mesh: &mut Mesh3D| {
         if west_corner {
             add_right(mesh, block.right, cell, 1.0, 0.0, 1.0, h[1], h[2]);
@@ -436,7 +448,7 @@ fn emit_triangular_diagonal(
             at(slots[2], 1.0),
             at(slots[3], 1.0),
         ];
-        add_quad(mesh, block.lid, corners, kind);
+        add_quad(mesh, block.lid, corners, kind, full);
     }
 }
 
@@ -466,6 +478,7 @@ fn add_left(
             [x_edge, yf + y0, z_n],
         ],
         FaceKind::Left,
+        [(0.0, y0), (0.0, y1), (h1, y1), (h0, y0)],
     );
 }
 
@@ -495,6 +508,7 @@ fn add_right(
             [x_edge, yf + y1, z_bot],
         ],
         FaceKind::Right,
+        [(1.0, y0), (1.0 - h0, y0), (1.0 - h1, y1), (1.0, y1)],
     );
 }
 
@@ -524,6 +538,7 @@ fn add_top(
             [xf + x0, y_edge, z_w],
         ],
         FaceKind::Top,
+        [(x0, 0.0), (x1, 0.0), (x1, h1), (x0, h0)],
     );
 }
 
@@ -553,21 +568,32 @@ fn add_bottom(
             [xf + x1, y_edge, z_bot],
         ],
         FaceKind::Bottom,
+        [(x0, 1.0), (x0, 1.0 - h0), (x1, 1.0 - h1), (x1, 1.0)],
     );
 }
 
-fn add_quad(mesh: &mut Mesh3D, face: u16, world: [Point3; 4], kind: FaceKind) {
+fn add_quad(mesh: &mut Mesh3D, face: u16, world: [Point3; 4], kind: FaceKind, ab: [(f32, f32); 4]) {
     if face == 0 || !face_drawn(face) {
         return;
     }
-    mesh.push_quad(world, kind);
+    let tile_id = face_tile(face);
+    let uvs = ab.map(|(a, b)| {
+        let (u, v) = face_uv(face, kind, a, b);
+        [u, v]
+    });
+    let cell = mesh.current_cell.unwrap_or([0; 3]);
+    mesh.push_quad_rendered_in_cell(world, kind, cell, tile_id, uvs);
 }
 
-fn add_tri(mesh: &mut Mesh3D, face: u16, world: [Point3; 3]) {
+fn add_tri(mesh: &mut Mesh3D, face: u16, world: [Point3; 3], uvs: [(f32, f32); 3]) {
     if face == 0 || !face_drawn(face) {
         return;
     }
-    // `FaceKind` is renderer-independent colouring; the original triangular
-    // diagonal picks a different *texture* kind, but raw geometry is identical.
-    mesh.push_tri(world, FaceKind::DiagonalLid);
+    let tile_id = face_tile(face);
+    let uvs = uvs.map(|(u, v)| {
+        let (u, v) = triangle_uv(face, u, v);
+        [u, v]
+    });
+    let cell = mesh.current_cell.unwrap_or([0; 3]);
+    mesh.push_tri_rendered_in_cell(world, FaceKind::DiagonalLid, cell, tile_id, uvs);
 }

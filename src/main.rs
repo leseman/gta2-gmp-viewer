@@ -9,6 +9,7 @@ mod native_menu;
 mod ps1;
 mod recent;
 mod render3d;
+mod style;
 
 use std::path::PathBuf;
 

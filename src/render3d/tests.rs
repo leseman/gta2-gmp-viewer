@@ -332,6 +332,84 @@ fn pick_cell_prefers_nearest_rendered_source_cell_when_triangles_overlap() {
 }
 
 #[test]
+fn tiles_render_mode_emits_textured_atlas_triangles() {
+    let ctx = egui::Context::default();
+    let mut mesh = Mesh3D::default();
+    mesh.push_tri_rendered_in_cell(
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        FaceKind::Lid,
+        [0, 0, 0],
+        1,
+        [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+    );
+    let mut camera = camera();
+    camera.pitch = 1.4;
+    camera.distance = 3.0;
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        render_mesh_with_mode_and_selection_and_style(
+            ui,
+            &mesh,
+            &mut camera,
+            RenderMode::Tiles,
+            None,
+            Some(egui::TextureId::default()),
+        );
+    });
+    output.textures_delta.clear();
+
+    let rendered_mesh = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Mesh(mesh) => Some(mesh),
+            _ => None,
+        })
+        .expect("tiles render mode should emit an egui mesh");
+    assert_eq!(rendered_mesh.vertices.len(), 3);
+    assert_eq!(rendered_mesh.indices, vec![0, 1, 2]);
+    assert_eq!(rendered_mesh.texture_id, egui::TextureId::default());
+    assert!(rendered_mesh
+        .vertices
+        .iter()
+        .all(|vertex| vertex.uv.is_finite()));
+}
+
+#[test]
+fn atlas_uv_maps_tiles_to_distinct_atlas_cells() {
+    let tile0 = atlas_uv(0, 0.0, 0.0);
+    let tile1 = atlas_uv(1, 0.0, 0.0);
+    let tile32 = atlas_uv(32, 0.0, 0.0);
+    assert!(tile0.x < tile1.x);
+    assert!((tile1.x - tile0.x - (1.0 / 32.0)).abs() < 1e-6);
+    assert!(tile32.y > tile0.y);
+    assert!((tile32.y - tile0.y - (1.0 / 32.0)).abs() < 1e-6);
+}
+
+#[test]
+fn near_clipping_interpolates_tile_uvs() {
+    let input = [
+        TileViewVertex {
+            view: [0.0, 0.0, -1.0],
+            uv: [0.0, 0.0],
+        },
+        TileViewVertex {
+            view: [0.0, 0.0, 1.0],
+            uv: [1.0, 1.0],
+        },
+        TileViewVertex {
+            view: [1.0, 0.0, 1.0],
+            uv: [1.0, 0.0],
+        },
+    ];
+    let clipped = clip_polygon_near_with_uv(&input);
+    assert!(clipped.iter().any(|point| {
+        (point.view[2] - NEAR).abs() < 1e-5
+            && (point.uv[0] - 0.5005).abs() < 1e-4
+            && (point.uv[1] - 0.5005).abs() < 1e-4
+    }));
+}
+
+#[test]
 fn pick_cell_returns_rendered_source_cell_or_none() {
     let rect = rect();
     let mut camera = camera();

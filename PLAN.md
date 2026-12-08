@@ -878,8 +878,9 @@ facts unless tied to a known local fixture.
 
 ### Later, separate projects/iterations
 
-- `.STY` style selection, real tile textures, palettes, tile animation,
-  transparency, lighting, original GTA2 shading.
+- Additional style selection; `.STY` style loading, rendered map tiles, palettes,
+  transparency, lighting, original GTA2 shading; tile animation remapping,
+  `PSXM` conversion, and PlayStation-style tile conversion.
 - Optional `show hidden surfaces` / `show all structure` and per-block
   inspection. Distinguish renderer-suppressed faces from faces removed during
   GMP compression; the latter cannot be restored without reconstruction.

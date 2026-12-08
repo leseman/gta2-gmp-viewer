@@ -1,7 +1,7 @@
 # GMP Viewer
 
 A standalone, read-only viewer for GTA2 `.GMP` map files. It renders cached
-3D wireframe or solid-shaded mesh with orbit, pan, scroll/pinch zoom, `+` / `-`,
+3D wireframe, solid-shaded, or style-tile mesh with orbit, pan, scroll/pinch zoom, `+` / `-`,
 reset, fit, arrow-key movement, `F` fit / `R` reset, face colours,
 grid/axes, bounding box,
 inclusive x/y region and z-layer filters, cell inspection, **Edit → Go to**,
@@ -10,10 +10,12 @@ are in **Show map info**.
 
 Menu bar:
 
-- **File:** Open map, **Open recent** (last three, most-recently-used order;
-  saved per user; Clear recent), **Export → OBJ / glTF**, Close map, Reload map
+- **File:** Open map, **Open Style…**, **Open recent** (last three,
+  most-recently-used order; saved per user; Clear recent),
+  **Export → OBJ / glTF**, Close map, Reload map
 - **Edit:** **Go to** a cell by X/Y/Z position; the selected cell is framed in view
-- **View:** Zoom in, Zoom out, Fit, Reset, **Render → Wireframe / Solid shaded**
+- **View:** Zoom in, Zoom out, Fit, Reset,
+  **Render → Wireframe / Solid shaded / Tiles**
 - **Map:** **Show map info**, including rendered-mesh triangle/vertex/edge counts,
   cells, emitted cells, and unresolved cells
 
@@ -44,6 +46,16 @@ and lid-only blocks, `0x8000` partial ids, PS1 padding, column remapping,
 slope handling, and shared map geometry. PC `CMAP`, PC `DMAP`, `GBMP`, and PS1
 `CMAP` inputs are read-only. Verified against retail PS1 `BIL`, `STE`, `WIL`,
 and bonus maps; native PS1 `BIL` mesh output equals independent conversion.
+
+**Style tiles:** **Open Style…** loads a PC `GBST` `.STY` / `.sty` style.
+When no explicit style is loaded, a case-insensitive sibling style named after
+the map is used automatically (for example `STE.GMP` → `STE.STY`, `wil.gmp` →
+`wil.sty`). **Render → Tiles** renders accurate per-face tile ids, GTA2
+flip/rotation flags, slope UVs, diagonal UVs, partial-block cropping, and
+near-plane UV interpolation into a 992-tile atlas. Current rendering applies
+face shading; it does not yet apply GTA2 original lighting, `ANIM` frame
+remapping, `PSXM` conversion, or PlayStation-style tile conversion. If no style
+is loaded, Tiles temporarily uses Solid shaded and shows a prompt.
 
 **Accurate GTA2 geometry:** ordinary blocks; gradient slopes; diagonal walls;
 triangular diagonal slopes; partial blocks and corner blocks; GTA2 `flat`

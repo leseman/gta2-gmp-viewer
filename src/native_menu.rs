@@ -13,6 +13,7 @@ use muda::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeMenuAction {
     OpenMap,
+    OpenStyle,
     OpenRecent(usize),
     ClearRecent,
     GoTo,
@@ -26,12 +27,14 @@ pub enum NativeMenuAction {
     Reset,
     RenderWireframe,
     RenderSolid,
+    RenderTiles,
     ShowMapInfo,
 }
 
 pub struct NativeMenu {
     _menu: Menu,
     open_map: MenuId,
+    open_style: MenuId,
     open_recent: [MenuId; 3],
     open_recent_items: [MenuItem; 3],
     clear_recent: MenuId,
@@ -49,6 +52,8 @@ pub struct NativeMenu {
     render_wireframe_item: CheckMenuItem,
     render_solid: MenuId,
     render_solid_item: CheckMenuItem,
+    render_tiles: MenuId,
+    render_tiles_item: CheckMenuItem,
     show_map_info: MenuId,
 }
 
@@ -71,6 +76,8 @@ impl NativeMenu {
             true,
             Some(Accelerator::new(command, Code::KeyR)),
         );
+
+        let open_style = MenuItem::new("Open Style…", true, None);
 
         let zoom_in = MenuItem::new(
             "Zoom in",
@@ -97,6 +104,7 @@ impl NativeMenu {
         );
 
         let open_map_id = open_map.id().clone();
+        let open_style_id = open_style.id().clone();
         let close_map_id = close_map.id().clone();
         let reload_map_id = reload_map.id().clone();
         let zoom_in_id = zoom_in.id().clone();
@@ -148,10 +156,21 @@ impl NativeMenu {
         );
         let render_wireframe_id = render_wireframe_item.id().clone();
         let render_solid_id = render_solid_item.id().clone();
+        let render_tiles_item = CheckMenuItem::new(
+            crate::render3d::RenderMode::Tiles.label(),
+            true,
+            false,
+            None,
+        );
+        let render_tiles_id = render_tiles_item.id().clone();
         let render_menu = Submenu::with_items(
             "Render",
             true,
-            &[&render_wireframe_item, &render_solid_item],
+            &[
+                &render_wireframe_item,
+                &render_solid_item,
+                &render_tiles_item,
+            ],
         )
         .map_err(|error| format!("could not create Render menu: {error}"))?;
 
@@ -177,6 +196,7 @@ impl NativeMenu {
             true,
             &[
                 &open_map,
+                &open_style,
                 &open_recent,
                 &PredefinedMenuItem::separator(),
                 &export_menu,
@@ -213,6 +233,7 @@ impl NativeMenu {
         Ok(Self {
             _menu: menu,
             open_map: open_map_id,
+            open_style: open_style_id,
             open_recent: recent_ids,
             open_recent_items: recent_items,
             clear_recent: clear_recent_id,
@@ -230,6 +251,8 @@ impl NativeMenu {
             render_wireframe_item,
             render_solid: render_solid_id,
             render_solid_item,
+            render_tiles: render_tiles_id,
+            render_tiles_item,
             show_map_info: show_map_info_id,
         })
     }
@@ -269,6 +292,8 @@ impl NativeMenu {
             .set_checked(mode == crate::render3d::RenderMode::Wireframe);
         self.render_solid_item
             .set_checked(mode == crate::render3d::RenderMode::Solid);
+        self.render_tiles_item
+            .set_checked(mode == crate::render3d::RenderMode::Tiles);
     }
 
     pub fn drain_actions(&self) -> Vec<NativeMenuAction> {
@@ -277,6 +302,8 @@ impl NativeMenu {
         while let Ok(event) = receiver.try_recv() {
             let action = if event.id == self.open_map {
                 NativeMenuAction::OpenMap
+            } else if event.id == self.open_style {
+                NativeMenuAction::OpenStyle
             } else if let Some(index) = self.open_recent.iter().position(|id| *id == event.id) {
                 NativeMenuAction::OpenRecent(index)
             } else if event.id == self.clear_recent {
@@ -303,6 +330,8 @@ impl NativeMenu {
                 NativeMenuAction::RenderWireframe
             } else if event.id == self.render_solid {
                 NativeMenuAction::RenderSolid
+            } else if event.id == self.render_tiles {
+                NativeMenuAction::RenderTiles
             } else if event.id == self.show_map_info {
                 NativeMenuAction::ShowMapInfo
             } else {

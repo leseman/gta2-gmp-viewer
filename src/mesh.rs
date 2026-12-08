@@ -11,6 +11,7 @@ use gta2_rs::map::{face_tile, GmpMap};
 pub const TILE_COUNT: u16 = 992;
 
 mod slopes;
+mod uv;
 
 pub use slopes::Gta2Projection;
 
@@ -169,6 +170,10 @@ pub struct Mesh3D {
     pub triangle_faces: Vec<FaceKind>,
     /// Source `(x,y,z)` cell for each output triangle.
     pub triangle_cells: Vec<[i32; 3]>,
+    /// Style-tile id for each output triangle; zero means no style tile.
+    pub triangle_tile_ids: Vec<u16>,
+    /// Tile-local UVs for each output triangle, in renderer vertex order.
+    pub triangle_uvs: Vec<[[f32; 2]; 3]>,
     /// Cell currently being emitted; used by accurate slope emitters.
     #[doc(hidden)]
     pub current_cell: Option<[i32; 3]>,
@@ -207,12 +212,31 @@ impl Mesh3D {
     /// Add a ring-order quad and triangulate it. Four fresh vertices and four
     /// perimeter wireframe edges are retained; the renderer need not invent a
     /// triangulation.
+    #[allow(dead_code)] // Convenience API retained for renderer-independent callers and tests.
     pub fn push_quad(&mut self, world: [Point3; 4], face: FaceKind) {
         let cell = self.current_cell.unwrap_or([0; 3]);
         self.push_quad_in_cell(world, face, cell);
     }
 
+    #[allow(dead_code)] // Source-cell API retained for renderer-independent callers and tests.
     pub fn push_quad_in_cell(&mut self, world: [Point3; 4], face: FaceKind, cell: [i32; 3]) {
+        self.push_quad_rendered_in_cell(
+            world,
+            face,
+            cell,
+            0,
+            [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        );
+    }
+
+    pub fn push_quad_rendered_in_cell(
+        &mut self,
+        world: [Point3; 4],
+        face: FaceKind,
+        cell: [i32; 3],
+        tile_id: u16,
+        uvs: [[f32; 2]; 4],
+    ) {
         let base = self.vertices.len() as u32;
         for point in world {
             self.push_vertex_point(point);
@@ -221,6 +245,9 @@ impl Mesh3D {
         self.indices.extend(triangles);
         self.triangle_faces.extend([face, face]);
         self.triangle_cells.extend([cell, cell]);
+        self.triangle_tile_ids.extend([tile_id, tile_id]);
+        self.triangle_uvs
+            .extend([[uvs[0], uvs[1], uvs[2]], [uvs[0], uvs[2], uvs[3]]]);
         self.edges.extend([
             MeshEdge {
                 a: world[0],
@@ -253,6 +280,17 @@ impl Mesh3D {
     }
 
     pub fn push_tri_in_cell(&mut self, world: [Point3; 3], face: FaceKind, cell: [i32; 3]) {
+        self.push_tri_rendered_in_cell(world, face, cell, 0, [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]);
+    }
+
+    pub fn push_tri_rendered_in_cell(
+        &mut self,
+        world: [Point3; 3],
+        face: FaceKind,
+        cell: [i32; 3],
+        tile_id: u16,
+        uvs: [[f32; 2]; 3],
+    ) {
         let base = self.vertices.len() as u32;
         for point in world {
             self.push_vertex_point(point);
@@ -260,6 +298,8 @@ impl Mesh3D {
         self.indices.extend([base, base + 1, base + 2]);
         self.triangle_faces.push(face);
         self.triangle_cells.push(cell);
+        self.triangle_tile_ids.push(tile_id);
+        self.triangle_uvs.push(uvs);
         self.edges.extend([
             MeshEdge {
                 a: world[0],
