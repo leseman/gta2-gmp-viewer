@@ -10,14 +10,18 @@ are in **Show map info**.
 Menu bar:
 
 - **File:** Open map, **Open recent** (last three, most-recently-used order;
-  saved per user; Clear recent), Close map, Reload map
+  saved per user; Clear recent), **Export → OBJ / glTF**, Close map, Reload map
 - **Edit:** **Go to** a cell by X/Y/Z position; the selected cell is framed in view
 - **View:** Zoom in, Zoom out, Fit, Reset, **Render → Wireframe / Solid shaded**
 - **Map:** **Show map info**, including rendered-mesh triangle/vertex/edge counts,
   cells, emitted cells, and unresolved cells
 
-Close map, Reload map, Show map info, Zoom in/out, Fit, and Reset are disabled
-until a map is loaded.
+Close map, Reload map, Export, Show map info, Zoom in/out, Fit, and Reset are
+disabled until a map is loaded.
+
+Mesh export writes the currently rendered, filtered triangle mesh. **OBJ**
+exports indexed triangles; **glTF** exports a self-contained binary **glTF 2.0**
+(`.glb`) scene. No `.STY` textures or per-face styles are included.
 
 On macOS these are **native system menus**; other platforms retain the
 in-window egui menu bar. **Show map info** opens a scrollable window containing

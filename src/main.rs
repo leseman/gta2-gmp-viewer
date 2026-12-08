@@ -3,6 +3,7 @@
 mod app;
 mod inventory;
 mod mesh;
+mod mesh_export;
 #[cfg(target_os = "macos")]
 mod native_menu;
 mod ps1;

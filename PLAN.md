@@ -846,9 +846,9 @@ facts unless tied to a known local fixture.
       ordering; simple per-face shading. Not pixel-accurate for intersecting
       surfaces; GPU depth testing remains a later upgrade. Optional edge dedup
       remains unimplemented.
-- [ ] mesh export to OBJ or glTF (separate phase; not required).
+- [x] mesh export to OBJ or glTF: currently rendered/filtered triangles;
+      Wavefront OBJ and self-contained binary glTF 2.0 (`.glb`); no textures.
 - [ ] persistent last path; keyboard controls; accessible labels.
-- [ ] package macOS `.app`, with no bundled copyrighted data.
 
 ### Phase 4 — PlayStation 1 maps
 

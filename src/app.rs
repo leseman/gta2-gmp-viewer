@@ -197,6 +197,65 @@ impl App {
         self.load_path(path);
     }
 
+    fn export_mesh(&mut self, format: crate::mesh_export::ExportFormat) {
+        if self.loaded.is_none() {
+            return;
+        }
+
+        // Export the same accurate, currently filtered mesh shown in the viewer.
+        self.sync_mesh_with_camera();
+        if self.rendered_mesh_dirty {
+            self.rebuild_rendered_mesh();
+        }
+        let mesh = self.rendered_mesh.clone();
+
+        let source_path = self.loaded_path.clone();
+        let source_stem = source_path
+            .as_ref()
+            .and_then(|path| path.file_stem())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "mesh".to_string());
+        let source_directory = source_path
+            .as_ref()
+            .and_then(|path| path.parent())
+            .map(Path::to_path_buf);
+
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(format.title())
+            .add_filter(format.filter_name(), &[format.extension()])
+            .set_file_name(format!("{source_stem}.{}", format.extension()));
+        if let Some(directory) = source_directory {
+            dialog = dialog.set_directory(directory);
+        }
+
+        let Some(mut output_path) = dialog.save_file() else {
+            return;
+        };
+        ensure_extension(&mut output_path, format.extension());
+
+        let result = match format {
+            crate::mesh_export::ExportFormat::Obj => {
+                crate::mesh_export::export_obj(&mesh, &output_path)
+            }
+            crate::mesh_export::ExportFormat::Gltf => {
+                crate::mesh_export::export_gltf(&mesh, &output_path)
+            }
+        };
+        match result {
+            Ok(()) => {
+                self.error = None;
+                self.status = Some(format!("Exported {}.", output_path.display()));
+            }
+            Err(error) => {
+                self.error = Some(format!(
+                    "could not export {}: {error}",
+                    output_path.display()
+                ));
+                self.status = None;
+            }
+        }
+    }
+
     fn browse_for_file(&mut self) {
         let mut dialog = rfd::FileDialog::new()
             .set_title("Open a GTA2 GMP map")
@@ -249,6 +308,28 @@ impl App {
                             self.clear_recent();
                             ui.close();
                         }
+                    }
+                });
+                ui.menu_button("Export", |ui| {
+                    if ui
+                        .add_enabled(
+                            self.loaded.is_some(),
+                            egui::Button::new(crate::mesh_export::ExportFormat::Obj.label()),
+                        )
+                        .clicked()
+                    {
+                        self.export_mesh(crate::mesh_export::ExportFormat::Obj);
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.loaded.is_some(),
+                            egui::Button::new(crate::mesh_export::ExportFormat::Gltf.label()),
+                        )
+                        .clicked()
+                    {
+                        self.export_mesh(crate::mesh_export::ExportFormat::Gltf);
+                        ui.close();
                     }
                 });
                 if ui
@@ -352,6 +433,12 @@ impl App {
                 }
                 crate::native_menu::NativeMenuAction::ClearRecent => self.clear_recent(),
                 crate::native_menu::NativeMenuAction::GoTo => self.open_go_to(),
+                crate::native_menu::NativeMenuAction::ExportObj => {
+                    self.export_mesh(crate::mesh_export::ExportFormat::Obj);
+                }
+                crate::native_menu::NativeMenuAction::ExportGltf => {
+                    self.export_mesh(crate::mesh_export::ExportFormat::Gltf);
+                }
                 crate::native_menu::NativeMenuAction::CloseMap => self.close_map(),
                 crate::native_menu::NativeMenuAction::ReloadMap => self.reload(),
                 crate::native_menu::NativeMenuAction::ZoomIn => self.camera.zoom_in(),
@@ -979,6 +1066,15 @@ fn stat_row(ui: &mut egui::Ui, label: &str, value: impl Into<String>) {
             ui.small(value.into());
         });
     });
+}
+
+fn ensure_extension(path: &mut PathBuf, extension: &str) {
+    let already_matching = path
+        .extension()
+        .is_some_and(|current| current.eq_ignore_ascii_case(extension));
+    if !already_matching {
+        path.set_extension(extension);
+    }
 }
 
 fn file_name(path: &Path) -> String {

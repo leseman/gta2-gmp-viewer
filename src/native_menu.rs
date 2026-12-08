@@ -16,6 +16,8 @@ pub enum NativeMenuAction {
     OpenRecent(usize),
     ClearRecent,
     GoTo,
+    ExportObj,
+    ExportGltf,
     CloseMap,
     ReloadMap,
     ZoomIn,
@@ -35,6 +37,8 @@ pub struct NativeMenu {
     clear_recent: MenuId,
     clear_recent_item: MenuItem,
     go_to: MenuId,
+    export_obj: MenuId,
+    export_gltf: MenuId,
     close_map: MenuId,
     reload_map: MenuId,
     zoom_in: MenuId,
@@ -83,6 +87,9 @@ impl NativeMenu {
 
         let go_to = MenuItem::new("Go to", true, None);
 
+        let export_obj = MenuItem::new(crate::mesh_export::ExportFormat::Obj.label(), true, None);
+        let export_gltf = MenuItem::new(crate::mesh_export::ExportFormat::Gltf.label(), true, None);
+
         let show_map_info = MenuItem::new(
             "Show map info",
             true,
@@ -112,6 +119,8 @@ impl NativeMenu {
         let clear_recent_id = clear_recent.id().clone();
         let recent_separator = PredefinedMenuItem::separator();
         let go_to_id = go_to.id().clone();
+        let export_obj_id = export_obj.id().clone();
+        let export_gltf_id = export_gltf.id().clone();
         let open_recent = Submenu::with_items(
             "Open recent",
             true,
@@ -146,6 +155,9 @@ impl NativeMenu {
         )
         .map_err(|error| format!("could not create Render menu: {error}"))?;
 
+        let export_menu = Submenu::with_items("Export", true, &[&export_obj, &export_gltf])
+            .map_err(|error| format!("could not create Export menu: {error}"))?;
+
         let app_menu = Submenu::with_items(
             "GTA2 GMP Viewer",
             true,
@@ -166,6 +178,8 @@ impl NativeMenu {
             &[
                 &open_map,
                 &open_recent,
+                &PredefinedMenuItem::separator(),
+                &export_menu,
                 &PredefinedMenuItem::separator(),
                 &close_map,
                 &reload_map,
@@ -204,6 +218,8 @@ impl NativeMenu {
             clear_recent: clear_recent_id,
             clear_recent_item: clear_recent,
             go_to: go_to_id,
+            export_obj: export_obj_id,
+            export_gltf: export_gltf_id,
             close_map: close_map_id,
             reload_map: reload_map_id,
             zoom_in: zoom_in_id,
@@ -221,6 +237,8 @@ impl NativeMenu {
     pub fn set_map_loaded(&self, loaded: bool) {
         let items = self._menu.items();
         for id in [
+            &self.export_obj,
+            &self.export_gltf,
             &self.close_map,
             &self.reload_map,
             &self.zoom_in,
@@ -265,6 +283,10 @@ impl NativeMenu {
                 NativeMenuAction::ClearRecent
             } else if event.id == self.go_to {
                 NativeMenuAction::GoTo
+            } else if event.id == self.export_obj {
+                NativeMenuAction::ExportObj
+            } else if event.id == self.export_gltf {
+                NativeMenuAction::ExportGltf
             } else if event.id == self.close_map {
                 NativeMenuAction::CloseMap
             } else if event.id == self.reload_map {

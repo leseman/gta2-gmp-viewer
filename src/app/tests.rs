@@ -224,6 +224,39 @@ fn view_menu_and_viewport_share_zoom_reset_fit_scaling() {
 
 #[cfg(not(target_os = "macos"))]
 #[test]
+fn file_menu_contains_obj_and_gltf_export() {
+    let ctx = egui::Context::default();
+    let mut app = App::new(None);
+    let mut first = ctx.run_ui(egui::RawInput::default(), |ui| app.menu_bar(ui));
+    first.textures_delta.clear();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.menu_bar(ui));
+    output.textures_delta.clear();
+
+    let mut rendered = String::new();
+    for clipped in &output.shapes {
+        collect_shape_text(&clipped.shape, &mut rendered);
+    }
+    assert!(rendered.contains("File"), "missing File menu");
+    assert!(rendered.contains("Export"), "missing Export menu");
+    assert!(rendered.contains("OBJ"), "missing OBJ export");
+    assert!(rendered.contains("glTF"), "missing glTF export");
+}
+
+#[test]
+fn export_extension_is_added_without_replacing_matching_extension() {
+    let mut obj = PathBuf::from("mesh");
+    ensure_extension(&mut obj, "obj");
+    assert_eq!(obj, PathBuf::from("mesh.obj"));
+    let mut obj_upper = PathBuf::from("mesh.OBJ");
+    ensure_extension(&mut obj_upper, "obj");
+    assert_eq!(obj_upper, PathBuf::from("mesh.OBJ"));
+    let mut gltf = PathBuf::from("mesh.gltf");
+    ensure_extension(&mut gltf, "glb");
+    assert_eq!(gltf, PathBuf::from("mesh.glb"));
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
 fn edit_menu_contains_go_to() {
     let ctx = egui::Context::default();
     let mut app = App::new(None);
