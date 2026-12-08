@@ -5,7 +5,9 @@ mod inspect;
 mod map_info;
 mod menu;
 
-use inspect::{render_cell_inspection, render_cell_inspection_placeholder};
+#[cfg(test)]
+use inspect::render_cell_inspection;
+use inspect::{render_cell_inspection_placeholder, render_cell_inspection_with_style};
 use map_info::render_map_info;
 #[cfg(test)]
 use map_info::render_mesh_stats;
@@ -427,9 +429,14 @@ impl App {
         egui::CollapsingHeader::new("Selected block")
             .default_open(true)
             .show(ui, |ui| {
+                let style_texture = if self.loaded.is_some() && self.selected_cell.is_some() {
+                    self.ensure_style_texture(ui.ctx())
+                } else {
+                    None
+                };
                 if let Some(loaded) = &self.loaded {
                     if let Some(cell) = self.selected_cell {
-                        render_cell_inspection(ui, &loaded.map, cell);
+                        render_cell_inspection_with_style(ui, &loaded.map, cell, style_texture);
                         if ui.button("Clear selection").clicked() {
                             self.selected_cell = None;
                         }
@@ -444,6 +451,19 @@ impl App {
             });
 
         ui.add_space(8.0);
+    }
+
+    fn ensure_style_texture(&mut self, ctx: &egui::Context) -> Option<egui::TextureId> {
+        if self.style_texture.is_none() {
+            if let Some(style) = &self.style {
+                self.style_texture = Some(crate::render3d::build_style_atlas(
+                    ctx,
+                    &style.tiles,
+                    format!("style-atlas-{}", style.name),
+                ));
+            }
+        }
+        self.style_texture.as_ref().map(|texture| texture.id())
     }
 }
 
@@ -603,16 +623,7 @@ impl App {
                     if self.rendered_mesh_dirty {
                         self.rebuild_rendered_mesh();
                     }
-                    if self.style_texture.is_none() {
-                        if let Some(style) = &self.style {
-                            self.style_texture = Some(crate::render3d::build_style_atlas(
-                                ui.ctx(),
-                                &style.tiles,
-                                format!("style-atlas-{}", style.name),
-                            ));
-                        }
-                    }
-                    let style_texture = self.style_texture.as_ref().map(|texture| texture.id());
+                    let style_texture = self.ensure_style_texture(ui.ctx());
                     let (response, picked_cell) = render_mesh_with_mode_and_selection_and_style(
                         ui,
                         &self.rendered_mesh,

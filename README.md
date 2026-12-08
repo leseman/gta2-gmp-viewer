@@ -39,9 +39,13 @@ block** pane shows **X pos**, **Y pos**,
 **Z pos**, **Slope type**, slope kind, block id, and face details after clicking
 a rendered block or choosing **Edit → Go to**; road blocks also show which
 **left / right / up / down** directions are set on the **green** and **red**
-arrows (with the raw arrow byte). Clicking empty space clears a clicked
-selection. Selection and source-cell highlighting are preserved while
-rendering, cleared when filters change or a map is loaded/closed/reloaded.
+arrows (with the raw arrow byte). The bottom **Unfolded block** shows the actual
+**Top**, **Left**, **Lid**, **Right**, and **Bottom** tiles in a cube-net
+layout: Top above Lid, Bottom below Lid, Left/Right beside Lid; empty or
+non-rendered tiles show `—`. With no style loaded, numeric tile ids are shown
+where possible. Clicking empty space clears a clicked selection. Selection and
+source-cell highlighting are preserved while rendering, cleared when filters
+change or a map is loaded/closed/reloaded.
 Additional data can move into menus in later releases.
 
 **PlayStation 1 GMP support:** auto-detect `CMAP`-only PS1 maps; decode complete

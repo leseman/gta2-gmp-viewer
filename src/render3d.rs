@@ -25,10 +25,10 @@ use picking::render_selection_highlight;
 #[cfg(test)]
 use picking::selection_edges;
 use solid::render_solid_mesh;
-pub(crate) use tiles::build_style_atlas;
 use tiles::render_tiles_mesh;
+pub(crate) use tiles::{atlas_uv, build_style_atlas};
 #[cfg(test)]
-use tiles::{atlas_uv, clip_polygon_near_with_uv, TileViewVertex};
+use tiles::{clip_polygon_near_with_uv, TileViewVertex};
 
 /// Orbit camera around a world-space target. World z is up.
 #[derive(Debug, Clone, Copy, PartialEq)]

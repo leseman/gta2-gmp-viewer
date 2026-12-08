@@ -205,7 +205,7 @@ pub(crate) fn build_style_atlas(
     ctx.load_texture(name.into(), image, egui::TextureOptions::NEAREST)
 }
 
-pub(super) fn atlas_uv(tile_id: u16, u: f32, v: f32) -> egui::Pos2 {
+pub(crate) fn atlas_uv(tile_id: u16, u: f32, v: f32) -> egui::Pos2 {
     let tile_index = usize::from(tile_id);
     let col = (tile_index % ATLAS_COLS) as f32;
     let row = (tile_index / ATLAS_COLS) as f32;

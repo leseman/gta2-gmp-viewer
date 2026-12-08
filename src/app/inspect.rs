@@ -44,7 +44,17 @@ pub(super) fn arrow_direction_label(arrows: u8) -> String {
     }
 }
 
+#[cfg(test)]
 pub(super) fn render_cell_inspection(ui: &mut egui::Ui, map: &GmpMap, cell: [i32; 3]) {
+    render_cell_inspection_with_style(ui, map, cell, None);
+}
+
+pub(super) fn render_cell_inspection_with_style(
+    ui: &mut egui::Ui,
+    map: &GmpMap,
+    cell: [i32; 3],
+    style_texture: Option<egui::TextureId>,
+) {
     let [x, y, z] = cell;
     stat_row(ui, "X pos", x.to_string());
     stat_row(ui, "Y pos", y.to_string());
@@ -106,6 +116,105 @@ pub(super) fn render_cell_inspection(ui: &mut egui::Ui, map: &GmpMap, cell: [i32
     stat_row(ui, "Top raw", format!("0x{:04X}", block.top));
     stat_row(ui, "Bottom raw", format!("0x{:04X}", block.bottom));
     stat_row(ui, "Lid raw", format!("0x{:04X}", block.lid));
+
+    render_block_net(ui, *block, style_texture);
+}
+
+/// Draw an unfolded cube net of the block's five tiles.
+///
+/// ```text
+///     Top
+/// Left Lid Right
+///     Bottom
+/// ```
+fn render_block_net(
+    ui: &mut egui::Ui,
+    block: gta2_rs::map::BlockInfo,
+    style_texture: Option<egui::TextureId>,
+) {
+    const CELL: f32 = 48.0;
+    const SPACING: f32 = 6.0;
+    const EXTENT: f32 = CELL * 3.0 + SPACING * 2.0;
+
+    ui.add_space(8.0);
+    ui.small("Unfolded block");
+
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(EXTENT, EXTENT), egui::Sense::hover());
+    let origin = rect.left_top();
+    let cell_rect = |column: f32, row: f32| {
+        egui::Rect::from_min_size(
+            origin + egui::vec2(column * (CELL + SPACING), row * (CELL + SPACING)),
+            egui::vec2(CELL, CELL),
+        )
+    };
+
+    render_tile_box(ui, cell_rect(1.0, 0.0), "Top", block.top, style_texture);
+    render_tile_box(ui, cell_rect(0.0, 1.0), "Left", block.left, style_texture);
+    render_tile_box(ui, cell_rect(1.0, 1.0), "Lid", block.lid, style_texture);
+    render_tile_box(ui, cell_rect(2.0, 1.0), "Right", block.right, style_texture);
+    render_tile_box(
+        ui,
+        cell_rect(1.0, 2.0),
+        "Bottom",
+        block.bottom,
+        style_texture,
+    );
+}
+
+fn render_tile_box(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    label: &str,
+    raw_face: u16,
+    style_texture: Option<egui::TextureId>,
+) {
+    let tile_id = gta2_rs::map::face_tile(raw_face);
+    let painter = ui.painter_at(rect);
+    let frame_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(75, 82, 96));
+
+    painter.rect_filled(rect, 2.0, egui::Color32::from_rgb(28, 32, 40));
+
+    let inner = rect.shrink(3.0);
+    let rendered_tile = tile_id != 0 && tile_id < crate::mesh::TILE_COUNT;
+    if !rendered_tile {
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "—",
+            egui::FontId::proportional(13.0),
+            egui::Color32::from_rgb(110, 118, 132),
+        );
+    } else if let Some(texture_id) = style_texture {
+        let uv_min = crate::render3d::atlas_uv(tile_id, 0.0, 0.0);
+        let uv_max = crate::render3d::atlas_uv(tile_id, 1.0, 1.0);
+        let uv = egui::Rect::from_min_max(uv_min, uv_max);
+        let image = egui::Image::new((texture_id, inner.size()))
+            .uv(uv)
+            .fit_to_exact_size(inner.size());
+        ui.put(inner, image);
+    } else {
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            tile_id.to_string(),
+            egui::FontId::proportional(13.0),
+            egui::Color32::from_rgb(175, 185, 200),
+        );
+    }
+
+    painter.rect_stroke(rect, 2.0, frame_stroke, egui::StrokeKind::Inside);
+
+    let response = ui.interact(
+        rect,
+        ui.scope_id().with(("unfolded-block", label)),
+        egui::Sense::hover(),
+    );
+    let hover = if rendered_tile {
+        format!("{label} — tile {tile_id}")
+    } else {
+        format!("{label} — no rendered tile")
+    };
+    response.on_hover_text(hover);
 }
 
 pub fn slope_kind_name(slope_type: u8) -> &'static str {
@@ -136,5 +245,62 @@ mod tests {
         assert_eq!(arrow_direction_label(0x0F), "left, right, up, down");
         assert_eq!(arrow_direction_label(0x05), "left, up");
         assert_eq!(arrow_direction_label(0x0A), "right, down");
+    }
+
+    #[test]
+    fn unfolded_net_places_each_face_tile_in_the_right_box() {
+        let block = gta2_rs::map::BlockInfo {
+            left: 11,
+            right: 22,
+            top: 33,
+            bottom: 44,
+            lid: 54,
+            arrows: 0,
+            slope_type: 0,
+        };
+        let ctx = egui::Context::default();
+        let texture_id = egui::TextureId::User(1);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            render_block_net(ui, block, Some(texture_id));
+        });
+        output.textures_delta.clear();
+
+        fn collect_brushes(shape: &egui::Shape, brushes: &mut Vec<egui::epaint::Brush>) {
+            match shape {
+                egui::Shape::Rect(rect) => {
+                    if let Some(brush) = &rect.brush {
+                        brushes.push(**brush);
+                    }
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        collect_brushes(shape, brushes);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let mut brushes = Vec::new();
+        for clipped in &output.shapes {
+            collect_brushes(&clipped.shape, &mut brushes);
+        }
+        let images: Vec<_> = brushes
+            .into_iter()
+            .filter(|brush| brush.fill_texture_id == texture_id)
+            .collect();
+        assert_eq!(images.len(), 5, "one image per face");
+
+        let expected_faces = [block.top, block.left, block.lid, block.right, block.bottom];
+        for (image, raw_face) in images.iter().zip(expected_faces) {
+            let tile_id = gta2_rs::map::face_tile(raw_face);
+            let uv_min = crate::render3d::atlas_uv(tile_id, 0.0, 0.0);
+            let uv_max = crate::render3d::atlas_uv(tile_id, 1.0, 1.0);
+
+            assert!((image.uv.min.x - uv_min.x).abs() < 1e-6);
+            assert!((image.uv.min.y - uv_min.y).abs() < 1e-6);
+            assert!((image.uv.max.x - uv_max.x).abs() < 1e-6);
+            assert!((image.uv.max.y - uv_max.y).abs() < 1e-6);
+        }
     }
 }
