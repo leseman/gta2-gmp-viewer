@@ -978,23 +978,17 @@ impl App {
             return;
         };
         let has_flat = map_has_flat_faces(&loaded.map);
-        let has_diagonal = map_has_diagonal_walls(&loaded.map);
-        if !has_flat && !has_diagonal {
+        if !has_flat {
             return;
         }
-        // Diagonal inclusion is projected-angle dependent; rebuild diagonal
-        // maps when the rendering camera changes. Ordinary `flat` maps only
-        // need rebuilding when GTA2's camera x/y inputs change.
-        if !has_diagonal && loaded.mesh_flat_camera == flat_camera {
+        // Only coincident `flat` faces depend on the viewing side; every other
+        // face, including diagonal cuts, is camera-independent.
+        if loaded.mesh_flat_camera == flat_camera {
             return;
         }
         let projection = Gta2Projection {
             cam_x: flat_camera[0],
             cam_y: flat_camera[1],
-            cam_z: self.camera.target[2],
-            screen_scale: 1.0,
-            center_x: 0.0,
-            center_y: 0.0,
         };
         loaded.mesh = extract_mesh_with_projection(&loaded.map, projection);
         loaded.mesh_flat_camera = flat_camera;
@@ -1005,10 +999,6 @@ impl App {
         Gta2Projection {
             cam_x: flat_camera[0],
             cam_y: flat_camera[1],
-            cam_z: self.camera.target[2],
-            screen_scale: 1.0,
-            center_x: 0.0,
-            center_y: 0.0,
         }
     }
 
@@ -1331,12 +1321,6 @@ pub fn slope_kind_name(slope_type: u8) -> &'static str {
         62 => "reserved",
         _ => "slope in block above",
     }
-}
-
-fn map_has_diagonal_walls(map: &GmpMap) -> bool {
-    map.blocks
-        .iter()
-        .any(|block| (45..=48).contains(&(block.slope_type >> 2)))
 }
 
 fn map_has_flat_faces(map: &GmpMap) -> bool {

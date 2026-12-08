@@ -10,16 +10,17 @@ use gta2_rs::map::{
     face_flat, face_tile, partial_block_rect, slope_gradient, BlockInfo, SlopeDirection,
 };
 
-/// GTA2-RE projected-point inputs used only for diagonal-culling tests.
-/// The raw output itself remains world-space.
+/// Camera x/y used to choose between coincident `flat` faces.
+///
+/// GTA2-RE also culls diagonal cut faces from the projected angle of the
+/// engine's fixed camera. That test is deliberately not ported: this viewer
+/// orbits freely and draws every other block face without backface culling,
+/// so applying it would hide diagonal walls whenever the camera is close to
+/// the block being viewed.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Gta2Projection {
     pub cam_x: f32,
     pub cam_y: f32,
-    pub cam_z: f32,
-    pub screen_scale: f32,
-    pub center_x: f32,
-    pub center_y: f32,
 }
 
 impl Default for Gta2Projection {
@@ -27,33 +28,8 @@ impl Default for Gta2Projection {
         Self {
             cam_x: 0.0,
             cam_y: 0.0,
-            cam_z: 1.0,
-            screen_scale: 1.0,
-            center_x: 0.0,
-            center_y: 0.0,
         }
     }
-}
-
-impl Gta2Projection {
-    pub fn project(self, point: Point3) -> [f32; 2] {
-        let depth = (self.cam_z + 8.0 - point[2]).max(0.001);
-        let inv = depth.recip();
-        let scale = self.screen_scale * inv;
-        [
-            (point[0] - self.cam_x) * scale + self.center_x,
-            (point[1] - self.cam_y) * scale + self.center_y,
-        ]
-    }
-}
-
-/// `Fix16::atan2_fixed_405320`, matching GTA2-RE `engine_angle`.
-pub fn engine_angle(dx: f32, dy: f32) -> f32 {
-    let mut angle = dx.atan2(dy).to_degrees();
-    if angle < 0.0 {
-        angle += 360.0;
-    }
-    angle
 }
 
 /// Emit one GTA2 block in GTA2-RE face order.
@@ -62,7 +38,7 @@ pub fn emit_block(mesh: &mut Mesh3D, block: &BlockInfo, cell: Point3, projection
     mesh.current_cell = Some(source_cell);
     let slope_idx = usize::from(block.slope_type >> 2);
     match slope_idx {
-        45..=48 => emit_diagonal_wall(mesh, block, cell, slope_idx, projection),
+        45..=48 => emit_diagonal_wall(mesh, block, cell, slope_idx),
         49..=52 => emit_triangular_diagonal(mesh, block, cell, slope_idx, projection),
         _ => emit_regular_or_partial(mesh, block, cell, projection),
     }
@@ -253,13 +229,7 @@ fn emit_regular_or_partial(
     let _ = slope_idx;
 }
 
-fn emit_diagonal_wall(
-    mesh: &mut Mesh3D,
-    block: &BlockInfo,
-    cell: Point3,
-    slope_idx: usize,
-    projection: Gta2Projection,
-) {
+fn emit_diagonal_wall(mesh: &mut Mesh3D, block: &BlockInfo, cell: Point3, slope_idx: usize) {
     let [xf, yf, z_bot] = cell;
     let top = z_bot + 1.0;
     let nw_b = [xf, yf, z_bot];
@@ -272,25 +242,17 @@ fn emit_diagonal_wall(
     let sw_t = [xf, yf + 1.0, top];
     let full = full_quad_ab();
 
-    let p = |w: Point3| projection.project(w);
-
     match slope_idx {
         45 => {
             // Solid to east/south; cut face north-west.
             add_right(mesh, block.right, cell, 1.0, 0.0, 1.0, 1.0, 1.0);
-            if block.left != 0 {
-                let pts = [p(ne_b), p(ne_t), p(sw_t), p(sw_b)];
-                let angle = engine_angle(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
-                if angle < 135.0 || angle > 315.0 {
-                    add_quad(
-                        mesh,
-                        block.left,
-                        [ne_b, ne_t, sw_t, sw_b],
-                        FaceKind::DiagonalLeft,
-                        full,
-                    );
-                }
-            }
+            add_quad(
+                mesh,
+                block.left,
+                [ne_b, ne_t, sw_t, sw_b],
+                FaceKind::DiagonalLeft,
+                full,
+            );
             add_bottom(mesh, block.bottom, cell, 0.0, 1.0, 1.0, 1.0, 1.0);
             let corners = [ne_t, se_t, sw_t, ne_t];
             add_quad(mesh, block.lid, corners, FaceKind::DiagonalRight, full);
@@ -298,38 +260,26 @@ fn emit_diagonal_wall(
         46 => {
             // Solid to west/south; cut face north-east.
             add_left(mesh, block.left, cell, 0.0, 0.0, 1.0, 1.0, 1.0);
-            if block.right != 0 {
-                let pts = [p(nw_t), p(nw_b), p(se_b), p(se_t)];
-                let angle = engine_angle(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
-                if angle > 45.0 && angle < 225.0 {
-                    add_quad(
-                        mesh,
-                        block.right,
-                        [nw_t, nw_b, se_b, se_t],
-                        FaceKind::DiagonalRight,
-                        full,
-                    );
-                }
-            }
+            add_quad(
+                mesh,
+                block.right,
+                [nw_t, nw_b, se_b, se_t],
+                FaceKind::DiagonalRight,
+                full,
+            );
             add_bottom(mesh, block.bottom, cell, 0.0, 1.0, 1.0, 1.0, 1.0);
             let corners = [nw_t, se_t, se_t, sw_t];
             add_quad(mesh, block.lid, corners, FaceKind::DiagonalLid, full);
         }
         47 => {
             // Solid to east/north; cut face south-west.
-            if block.left != 0 {
-                let pts = [p(nw_b), p(nw_t), p(se_t), p(se_b)];
-                let angle = engine_angle(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
-                if angle > 45.0 && angle < 225.0 {
-                    add_quad(
-                        mesh,
-                        block.left,
-                        [nw_b, nw_t, se_t, se_b],
-                        FaceKind::DiagonalLeft,
-                        full,
-                    );
-                }
-            }
+            add_quad(
+                mesh,
+                block.left,
+                [nw_b, nw_t, se_t, se_b],
+                FaceKind::DiagonalLeft,
+                full,
+            );
             add_right(mesh, block.right, cell, 1.0, 0.0, 1.0, 1.0, 1.0);
             add_top(mesh, block.top, cell, 0.0, 1.0, 0.0, 1.0, 1.0);
             let corners = [nw_t, ne_t, se_t, nw_t];
@@ -338,19 +288,13 @@ fn emit_diagonal_wall(
         48 => {
             // Solid to west/north; cut face south-east.
             add_left(mesh, block.left, cell, 0.0, 0.0, 1.0, 1.0, 1.0);
-            if block.right != 0 {
-                let pts = [p(ne_t), p(ne_b), p(sw_b), p(sw_t)];
-                let angle = engine_angle(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
-                if angle < 135.0 || angle > 315.0 {
-                    add_quad(
-                        mesh,
-                        block.right,
-                        [ne_t, ne_b, sw_b, sw_t],
-                        FaceKind::DiagonalRight,
-                        full,
-                    );
-                }
-            }
+            add_quad(
+                mesh,
+                block.right,
+                [ne_t, ne_b, sw_b, sw_t],
+                FaceKind::DiagonalRight,
+                full,
+            );
             add_top(mesh, block.top, cell, 0.0, 1.0, 0.0, 1.0, 1.0);
             let corners = [sw_t, nw_t, ne_t, sw_t];
             add_quad(mesh, block.lid, corners, FaceKind::DiagonalLeft, full);

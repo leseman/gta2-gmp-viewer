@@ -1,9 +1,9 @@
 //! Renderer-independent block mesh generation.
 //!
 //! Ordinary blocks, GTA2 gradient slopes, diagonal walls, triangular diagonal
-//! slopes, partial blocks/corners, `flat` emission, and camera-dependent
-//! diagonal/flat culling are emitted accurately. No style texture or UV output
-//! is required; raw world-space triangles are sufficient.
+//! slopes, partial blocks and camera-dependent `flat` emission are emitted
+//! accurately. No style texture or UV output is required; raw world-space
+//! triangles are sufficient.
 
 use gta2_rs::map::{face_tile, GmpMap};
 
@@ -340,10 +340,9 @@ pub fn face_drawn(value: u16) -> bool {
 /// Extract accurate blocks from `map`.
 ///
 /// Matching rules for source-face presence, `flat` emission, GTA2 slopes,
-/// diagonal/triangular shapes and partial blocks are used. Camera x/y are
-/// supplied for `flat` culling; `extract_mesh_with_projection` supplies full
-/// GTA2-RE projection inputs for diagonal culling. Source tile ids are checked,
-/// but no `.STY` tile is read.
+/// diagonal/triangular shapes and partial blocks are used. Camera x/y choose
+/// between coincident `flat` faces; diagonal cut faces are always emitted.
+/// Source tile ids are checked, but no `.STY` tile is read.
 #[cfg(test)]
 pub fn extract_mesh(map: &GmpMap) -> Mesh3D {
     extract_mesh_with_flat_camera(map, 0.0, 0.0)
@@ -351,14 +350,7 @@ pub fn extract_mesh(map: &GmpMap) -> Mesh3D {
 
 #[cfg(test)]
 pub fn extract_mesh_with_flat_camera(map: &GmpMap, cam_x: f32, cam_y: f32) -> Mesh3D {
-    extract_mesh_with_projection(
-        map,
-        Gta2Projection {
-            cam_x,
-            cam_y,
-            ..Gta2Projection::default()
-        },
-    )
+    extract_mesh_with_projection(map, Gta2Projection { cam_x, cam_y })
 }
 
 pub fn extract_mesh_with_projection(map: &GmpMap, projection: Gta2Projection) -> Mesh3D {

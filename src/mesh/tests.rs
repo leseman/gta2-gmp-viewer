@@ -504,18 +504,51 @@ fn diagonal_wall_up_left_uses_cut_face_and_triangular_lid() {
 }
 
 #[test]
-fn diagonal_culling_depends_on_gta2_projection() {
-    let map = one_block_map(slope_block(45));
-    let base = Gta2Projection {
-        cam_x: 10.5,
-        cam_y: 20.5,
-        ..Gta2Projection::default()
-    };
-    let first = extract_mesh_with_projection(&map, base);
-    let moved = extract_mesh_with_projection(&map, Gta2Projection { cam_x: 5.0, ..base });
+fn diagonal_cut_faces_are_emitted_regardless_of_camera_position() {
+    // Regression: GTA2-RE's projected-angle cull assumed the engine's fixed
+    // camera. Driving it from an orbit camera target degenerated whenever the
+    // user focused on the block, so the cut wall vanished and left a
+    // see-through hole beside a correctly painted lid.
+    for (slope, cut_face) in [
+        (45, FaceKind::DiagonalLeft),
+        (46, FaceKind::DiagonalRight),
+        (47, FaceKind::DiagonalLeft),
+        (48, FaceKind::DiagonalRight),
+    ] {
+        let map = one_block_map(slope_block(slope));
+        for (cam_x, cam_y) in [(0.0, 0.0), (10.5, 20.5), (10.0, 20.0), (10.0, 21.0)] {
+            let mesh = extract_mesh_with_projection(&map, Gta2Projection { cam_x, cam_y });
+            assert!(
+                mesh.triangle_faces.contains(&cut_face),
+                "slope {slope} cut face missing at camera ({cam_x}, {cam_y})"
+            );
+        }
+    }
+}
 
-    // `base` is Copy, so `..base` copies its other projection inputs.
-    assert_ne!(first, moved);
+#[test]
+fn bil_diagonal_wall_keeps_its_cut_face_when_camera_focuses_the_cell() {
+    // Reproduces the reported case: focusing on bil.gmp (136, 103, 6) used to
+    // drop the slope-47 cut wall (tile 345) while its lid (tile 54) remained.
+    let Some(root) = std::env::var_os("GMP_VIEWER_TEST_DATA") else {
+        return;
+    };
+    let Ok(data) = std::fs::read(std::path::PathBuf::from(root).join("bil.gmp")) else {
+        return;
+    };
+    let map = gta2_rs::map::parse_gmp(&data).unwrap();
+    let mesh = extract_mesh_with_projection(
+        &map,
+        Gta2Projection {
+            cam_x: 136.5,
+            cam_y: 103.5,
+        },
+    );
+    assert!(mesh.triangle_faces.iter().enumerate().any(|(index, face)| {
+        *face == FaceKind::DiagonalLeft
+            && mesh.triangle_tile_ids[index] == 345
+            && mesh.triangle_cells[index] == [136, 103, 6]
+    }));
 }
 
 #[test]
