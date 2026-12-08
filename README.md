@@ -2,18 +2,19 @@
 
 A standalone, read-only viewer for GTA2 `.GMP` map files. It renders cached
 3D wireframe, solid-shaded, or style-tile mesh with orbit, pan, scroll/pinch zoom, `+` / `-`,
-reset, fit, arrow-key movement, `F` fit / `R` reset, face colours,
+reset, fit, arrow-key movement across the map, `F` fit / `R` reset, face colours,
 grid/axes, bounding box,
 inclusive x/y region and z-layer filters, cell inspection, **Edit → Go to**,
-and filter reset. The map heading shows the opened file name; mesh statistics
-are in **Show map info**.
+**Edit → Map dimensions**, and filter reset. The map heading shows the opened
+file name; mesh statistics are in **Show map info**.
 
 Menu bar:
 
 - **File:** Open map, **Open Style…**, **Open recent** (last three,
   most-recently-used order; saved per user; Clear recent),
   **Export → OBJ / glTF**, Close map, Reload map
-- **Edit:** **Go to** a cell by X/Y/Z position; the selected cell is framed in view
+- **Edit:** **Go to** a cell by X/Y/Z position; the selected cell is framed in view;
+  **Map dimensions** opens the inclusive x/y region and z-layer filter sliders
 - **View:** Zoom in, Zoom out, Fit, Reset,
   **Render → Wireframe / Solid shaded / Tiles**
 - **Map:** **Show map info**, including rendered-mesh triangle/vertex/edge counts,
@@ -32,8 +33,8 @@ container, block, slope, zone, chunk, format, rendered-mesh, map-object, light,
 tile-animation, `RGEN`, `PSXM`, and `ZONE` inventory/details. PlayStation
 `ZONE`, `ANIM`, `RGEN`, and `PSXM` chunks are decoded when present; unknown
 chunks remain listed. macOS accelerators include Cmd-O, Cmd-W, Cmd-R, Cmd +/-,
-Cmd-0/1, and Cmd-I. The collapsible
-sidebar contains **Selected block** and **Filters**. The permanent **Selected
+Cmd-0/1, Cmd-I, and Cmd-D. The collapsible
+sidebar contains **Selected block**. The permanent **Selected
 block** pane shows **X pos**, **Y pos**,
 **Z pos**, **Slope type**, slope kind, block id, and face details after clicking
 a rendered block or choosing **Edit → Go to**; clicking empty space clears a

@@ -125,6 +125,7 @@ pub struct App {
     recent_paths: Vec<PathBuf>,
     selected_cell: Option<[i32; 3]>,
     show_map_info: bool,
+    show_map_dimensions: bool,
     show_go_to: bool,
     show_controls: bool,
     go_to_input: [i32; 3],
@@ -155,6 +156,7 @@ impl App {
             },
             selected_cell: None,
             show_map_info: false,
+            show_map_dimensions: false,
             show_go_to: false,
             show_controls: false,
             go_to_input: [0, 0, 0],
@@ -443,18 +445,25 @@ impl App {
                 }
             });
 
-            ui.menu_button("Edit", |ui| {
-                if ui.button("Go to").clicked() {
-                    self.open_go_to();
-                    ui.close();
-                }
-            });
-
             let bounds = self
                 .rendered_mesh
                 .bounds
                 .or_else(|| self.loaded.as_ref().and_then(|loaded| loaded.mesh.bounds));
             let has_map = self.loaded.is_some();
+            ui.menu_button("Edit", |ui| {
+                if ui.button("Go to").clicked() {
+                    self.open_go_to();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(has_map, egui::Button::new("Map dimensions"))
+                    .clicked()
+                {
+                    self.show_map_dimensions = true;
+                    ui.close();
+                }
+            });
+
             ui.menu_button("View", |ui| {
                 if ui
                     .add_enabled(has_map, egui::Button::new("Zoom in"))
@@ -576,6 +585,9 @@ impl App {
                     self.render_mode = RenderMode::Tiles;
                 }
                 crate::native_menu::NativeMenuAction::ShowMapInfo => self.show_map_info = true,
+                crate::native_menu::NativeMenuAction::MapDimensions => {
+                    self.show_map_dimensions = true
+                }
                 crate::native_menu::NativeMenuAction::Controls => self.show_controls = true,
             }
         }
@@ -615,10 +627,11 @@ impl App {
         self.selected_cell = None;
         self.camera = OrbitCamera::default();
         self.show_map_info = false;
+        self.show_map_dimensions = false;
         self.show_go_to = false;
     }
 
-    fn render_filters(&mut self, ui: &mut egui::Ui) {
+    fn render_map_dimensions(&mut self, ui: &mut egui::Ui) {
         let mut filter = self.filter;
         let original = filter;
 
@@ -664,7 +677,7 @@ impl App {
         }
 
         ui.separator();
-        if ui.button("Reset filters").clicked() {
+        if ui.button("Reset dimensions").clicked() {
             filter.reset();
         }
 
@@ -696,9 +709,6 @@ impl App {
             });
 
         ui.add_space(8.0);
-        egui::CollapsingHeader::new("Filters")
-            .default_open(true)
-            .show(ui, |ui| self.render_filters(ui));
     }
 }
 
@@ -1074,6 +1084,25 @@ impl App {
         self.show_go_to = open;
     }
 
+    fn render_map_dimensions_dialog(&mut self, ui: &mut egui::Ui) {
+        if !self.show_map_dimensions {
+            return;
+        }
+
+        let mut open = self.show_map_dimensions;
+        egui::Window::new("Map dimensions")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(320.0)
+            .show(ui.ctx(), |dialog| {
+                dialog.small("Limit which cells are rendered. X/Y: 0–255; Z: 0–7.");
+                dialog.add_space(4.0);
+                self.render_map_dimensions(dialog);
+            });
+        self.show_map_dimensions = open;
+    }
+
     fn render_controls_dialog(&mut self, ui: &mut egui::Ui) {
         if !self.show_controls {
             return;
@@ -1097,7 +1126,7 @@ impl App {
                             ("Pan", "Right-drag or middle-drag"),
                             ("Zoom", "Scroll or pinch"),
                             ("Zoom in / out", "+ or -"),
-                            ("Move", "Arrow keys"),
+                            ("Move", "Arrow keys (across map)"),
                             ("Fit map", "F or double-click"),
                             ("Reset view", "R"),
                             ("Select block", "Click a rendered block"),
@@ -1288,6 +1317,7 @@ impl eframe::App for App {
         }
 
         self.render_go_to_dialog(ui);
+        self.render_map_dimensions_dialog(ui);
         self.render_controls_dialog(ui);
         self.viewport(ui);
     }

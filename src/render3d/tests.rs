@@ -179,6 +179,24 @@ fn arrow_left_and_right_move_map_in_requested_directions() {
 }
 
 #[test]
+fn arrow_up_and_down_move_through_map_without_changing_height() {
+    let mesh = Mesh3D::default();
+    let original = camera().target;
+
+    for key in [egui::Key::ArrowUp, egui::Key::ArrowDown] {
+        let target = render_with_events(&mesh, vec![key_event(key)]).target;
+        assert!(
+            (target[2] - original[2]).abs() < 1e-6,
+            "{key:?} changed the map height"
+        );
+        assert!(
+            (target[0] - original[0]).abs() + (target[1] - original[1]).abs() > 0.001,
+            "{key:?} did not move across the map"
+        );
+    }
+}
+
+#[test]
 fn arrow_keys_move_map_and_pinch_and_plus_minus_zoom() {
     let mesh = Mesh3D::default();
 

@@ -70,6 +70,21 @@ impl OrbitCamera {
         }
     }
 
+    /// Pan across the map plane, keeping the target's height unchanged.
+    ///
+    /// [`Self::pan`] follows the camera's up vector, which has a vertical
+    /// component; keyboard movement uses this instead so arrow keys travel
+    /// through the map rather than lowering or raising it.
+    pub fn pan_ground(&mut self, delta: egui::Vec2) {
+        let (right, _, forward) = self.basis();
+        let right = normalize([right[0], right[1], 0.0]).unwrap_or([1.0, 0.0, 0.0]);
+        let forward = normalize([forward[0], forward[1], 0.0]).unwrap_or([0.0, 1.0, 0.0]);
+        let scale = self.distance * 0.002;
+        for axis in 0..2 {
+            self.target[axis] += (-delta.x * right[axis] - delta.y * forward[axis]) * scale;
+        }
+    }
+
     pub fn zoom(&mut self, scroll_y: f32) {
         if scroll_y.is_finite() {
             self.distance = (self.distance * (-scroll_y * 0.001).exp()).clamp(0.05, 10_000.0);
@@ -237,8 +252,9 @@ pub fn render_mesh_with_mode_and_selection_and_style(
             camera.zoom(scroll_y);
         }
 
-        // Arrow keys move the map in screen-space directions. `OrbitCamera::pan`
-        // takes drag-style deltas, so pressing an arrow moves the map that way.
+        // Arrow keys move the map across the ground plane. `pan_ground` keeps
+        // the camera height, so up/down travel through the map instead of
+        // lowering or raising it.
         const ARROW_STEP: f32 = 32.0;
         let (left, right, up, down, zoom_in_key, zoom_out_key, fit_key, reset_key) =
             ui.input(|input| {
@@ -267,7 +283,7 @@ pub fn render_mesh_with_mode_and_selection_and_style(
             arrow_delta.y += ARROW_STEP;
         }
         if arrow_delta != egui::Vec2::ZERO {
-            camera.pan(arrow_delta);
+            camera.pan_ground(arrow_delta);
         }
         if zoom_in_key {
             camera.zoom_in();

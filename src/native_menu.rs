@@ -1,7 +1,8 @@
 //! Native macOS menu bar.
 //!
-//! Filters remain in egui. Native menus dispatch the same actions as the
-//! in-window fallback; **Map → Show map info** opens the existing renderer.
+//! Filters and map dimensions open as egui dialogs. Native menus dispatch the
+//! same actions as the in-window fallback; **Map → Show map info** opens the
+//! existing renderer.
 
 #![cfg(target_os = "macos")]
 
@@ -17,6 +18,7 @@ pub enum NativeMenuAction {
     OpenRecent(usize),
     ClearRecent,
     GoTo,
+    MapDimensions,
     ExportObj,
     ExportGltf,
     CloseMap,
@@ -41,6 +43,7 @@ pub struct NativeMenu {
     clear_recent: MenuId,
     clear_recent_item: MenuItem,
     go_to: MenuId,
+    map_dimensions: MenuId,
     export_obj: MenuId,
     export_gltf: MenuId,
     close_map: MenuId,
@@ -95,6 +98,11 @@ impl NativeMenu {
         let reset = MenuItem::new("Reset", true, Some(Accelerator::new(command, Code::Digit0)));
 
         let go_to = MenuItem::new("Go to", true, None);
+        let map_dimensions = MenuItem::new(
+            "Map dimensions",
+            true,
+            Some(Accelerator::new(command, Code::KeyD)),
+        );
 
         let export_obj = MenuItem::new(crate::mesh_export::ExportFormat::Obj.label(), true, None);
         let export_gltf = MenuItem::new(crate::mesh_export::ExportFormat::Gltf.label(), true, None);
@@ -135,6 +143,7 @@ impl NativeMenu {
         let clear_recent_id = clear_recent.id().clone();
         let recent_separator = PredefinedMenuItem::separator();
         let go_to_id = go_to.id().clone();
+        let map_dimensions_id = map_dimensions.id().clone();
         let export_obj_id = export_obj.id().clone();
         let export_gltf_id = export_gltf.id().clone();
         let open_recent = Submenu::with_items(
@@ -214,7 +223,7 @@ impl NativeMenu {
             ],
         )
         .map_err(|error| format!("could not create File menu: {error}"))?;
-        let edit_menu = Submenu::with_items("Edit", true, &[&go_to])
+        let edit_menu = Submenu::with_items("Edit", true, &[&go_to, &map_dimensions])
             .map_err(|error| format!("could not create Edit menu: {error}"))?;
         let view_menu = Submenu::with_items(
             "View",
@@ -251,6 +260,7 @@ impl NativeMenu {
             clear_recent: clear_recent_id,
             clear_recent_item: clear_recent,
             go_to: go_to_id,
+            map_dimensions: map_dimensions_id,
             export_obj: export_obj_id,
             export_gltf: export_gltf_id,
             close_map: close_map_id,
@@ -277,6 +287,7 @@ impl NativeMenu {
             &self.export_gltf,
             &self.close_map,
             &self.reload_map,
+            &self.map_dimensions,
             &self.zoom_in,
             &self.zoom_out,
             &self.fit,
@@ -323,6 +334,8 @@ impl NativeMenu {
                 NativeMenuAction::ClearRecent
             } else if event.id == self.go_to {
                 NativeMenuAction::GoTo
+            } else if event.id == self.map_dimensions {
+                NativeMenuAction::MapDimensions
             } else if event.id == self.export_obj {
                 NativeMenuAction::ExportObj
             } else if event.id == self.export_gltf {

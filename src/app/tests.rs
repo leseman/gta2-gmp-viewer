@@ -271,7 +271,7 @@ fn export_extension_is_added_without_replacing_matching_extension() {
 
 #[cfg(not(target_os = "macos"))]
 #[test]
-fn edit_menu_contains_go_to() {
+fn edit_menu_contains_go_to_and_map_dimensions() {
     let ctx = egui::Context::default();
     let mut app = App::new(None);
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.menu_bar(ui));
@@ -283,6 +283,10 @@ fn edit_menu_contains_go_to() {
     }
     assert!(rendered.contains("Edit"), "missing Edit menu");
     assert!(rendered.contains("Go to"), "missing Go to option");
+    assert!(
+        rendered.contains("Map dimensions"),
+        "missing Map dimensions option"
+    );
 }
 
 #[test]
@@ -299,7 +303,8 @@ fn left_pane_sections_are_collapsible_and_controls_are_removed() {
         collect_shape_text(&clipped.shape, &mut rendered);
     }
     assert!(rendered.contains("Selected block"));
-    assert!(rendered.contains("Filters"));
+    assert!(!rendered.contains("Filters"));
+    assert!(!rendered.contains("X min"));
     assert!(!rendered.contains("Controls"));
     assert!(!rendered.contains("Choose a GTA2 .GMP map; no game data is bundled."));
 }
@@ -387,6 +392,38 @@ fn controls_dialog_lists_map_navigation_input() {
         "Scroll or pinch",
         "Arrow keys",
         "double-click",
+    ] {
+        assert!(rendered.contains(expected), "missing {expected}");
+    }
+}
+
+#[test]
+fn map_dimensions_dialog_edits_filter_extents() {
+    let ctx = egui::Context::default();
+    let mut app = App::new(None);
+    app.show_map_dimensions = true;
+    let mut first = ctx.run_ui(egui::RawInput::default(), |ui| {
+        app.render_map_dimensions_dialog(ui);
+    });
+    first.textures_delta.clear();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        app.render_map_dimensions_dialog(ui);
+    });
+    output.textures_delta.clear();
+
+    let mut rendered = String::new();
+    for clipped in &output.shapes {
+        collect_shape_text(&clipped.shape, &mut rendered);
+    }
+    for expected in [
+        "Map dimensions",
+        "X min",
+        "X max",
+        "Y min",
+        "Y max",
+        "Z min",
+        "Z max",
+        "Reset dimensions",
     ] {
         assert!(rendered.contains(expected), "missing {expected}");
     }
