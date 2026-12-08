@@ -217,3 +217,139 @@ fn invalid_chunk_and_column_data_are_errors_not_panics() {
     truncated[4..8].copy_from_slice(&(payload_len as u32).to_le_bytes());
     assert!(parse_psx_gmp(&truncated).is_err());
 }
+
+fn append_named_chunk(mut data: Vec<u8>, name: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+    data.extend_from_slice(name);
+    data.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    data.extend_from_slice(payload);
+    data
+}
+
+#[test]
+fn ps1_zone_anim_rgen_and_psxm_metadata_are_parsed() {
+    let mut data = minimal_psx(0, empty_complete(), Vec::new());
+
+    let zone_name = b"test";
+    let mut zone = vec![1, 2, 3, 4, 5, zone_name.len() as u8];
+    zone.extend_from_slice(zone_name);
+    data = append_named_chunk(data, b"ZONE", &zone);
+
+    let anim = [
+        1, 0, // base
+        4, // frame rate
+        0, // repeat
+        1, // animation length
+        0, // unused
+        1, 0, // first frame
+    ];
+    data = append_named_chunk(data, b"ANIM", &anim);
+
+    let mut rgen = vec![0; RGEN_CHUNK_LEN];
+    rgen[0] = 1;
+    rgen[1] = 0x55;
+    rgen[2] = 2;
+    rgen[3] = 0xAA;
+    rgen[4] = 3;
+    rgen[8] = 10;
+    rgen[9] = 11;
+    rgen[10] = 12;
+    rgen[11] = 13;
+    let horizontal = RGEN_HORIZONTAL_OFFSET;
+    rgen[horizontal..horizontal + 2].copy_from_slice(&4_u16.to_le_bytes());
+    rgen[horizontal + 2..horizontal + 4].copy_from_slice(&5_u16.to_le_bytes());
+    rgen[horizontal + 4..horizontal + 8].copy_from_slice(&[20, 21, 22, 23]);
+    let vertical = RGEN_VERTICAL_OFFSET;
+    rgen[vertical..vertical + 2].copy_from_slice(&6_u16.to_le_bytes());
+    rgen[vertical + 2..vertical + 4].copy_from_slice(&7_u16.to_le_bytes());
+    rgen[vertical + 4..vertical + 8].copy_from_slice(&[30, 31, 32, 33]);
+    let counts = RGEN_COUNTS_OFFSET;
+    rgen[counts..counts + 2].copy_from_slice(&1_u16.to_le_bytes());
+    rgen[counts + 2..counts + 4].copy_from_slice(&1_u16.to_le_bytes());
+    rgen[counts + 4..counts + 6].copy_from_slice(&1_u16.to_le_bytes());
+    data = append_named_chunk(data, b"RGEN", &rgen);
+
+    let mut psxm = vec![0; 1024 * 4];
+    psxm[0..2].copy_from_slice(&17_u16.to_le_bytes());
+    psxm[2..4].copy_from_slice(&0xAA55_u16.to_le_bytes());
+    psxm[4..6].copy_from_slice(&9_u16.to_le_bytes());
+    data = append_named_chunk(data, b"PSXM", &psxm);
+
+    let details = parse_psx_gmp_with_metadata(&data).unwrap();
+    assert!(details
+        .chunks
+        .iter()
+        .any(|chunk| &chunk.chunk_type == b"ZONE"));
+    assert!(details
+        .chunks
+        .iter()
+        .any(|chunk| &chunk.chunk_type == b"ANIM"));
+    assert!(details
+        .chunks
+        .iter()
+        .any(|chunk| &chunk.chunk_type == b"RGEN"));
+    assert!(details
+        .chunks
+        .iter()
+        .any(|chunk| &chunk.chunk_type == b"PSXM"));
+
+    let zone = &details.map.zones[0];
+    assert_eq!(zone.zone_type, 1);
+    assert_eq!((zone.x, zone.y, zone.w, zone.h), (2, 3, 4, 5));
+    assert_eq!(zone.name, "test");
+
+    let animation = &details.map.tile_animations[0];
+    assert_eq!(animation.base, 1);
+    assert_eq!(animation.frame_rate, 4);
+    assert_eq!(animation.repeat, 0);
+    assert_eq!(animation.tiles, vec![1]);
+    assert_eq!(details.map.zone_info_indices, vec![0]);
+    assert_eq!(details.map.zone_infos.len(), 1);
+
+    let rgen = details.rgen.unwrap();
+    assert_eq!(rgen.junction_count, 1);
+    assert_eq!(rgen.horizontal_segment_count, 1);
+    assert_eq!(rgen.vertical_segment_count, 1);
+    let junction = rgen.junctions[0];
+    assert_eq!(junction.north.junction_id, 1);
+    assert_eq!(junction.north.arrows, 0x55);
+    assert_eq!(junction.south.junction_id, 2);
+    assert_eq!(junction.south.arrows, 0xAA);
+    assert_eq!(junction.east.junction_id, 3);
+    assert_eq!(
+        (
+            junction.min_x,
+            junction.min_y,
+            junction.max_x,
+            junction.max_y
+        ),
+        (10, 11, 12, 13)
+    );
+    assert_eq!(
+        rgen.horizontal_segments[0],
+        RgenSegment {
+            junction1: 4,
+            junction2: 5,
+            min_x: 20,
+            min_y: 21,
+            max_x: 22,
+            max_y: 23
+        }
+    );
+    assert_eq!(
+        rgen.vertical_segments[0],
+        RgenSegment {
+            junction1: 6,
+            junction2: 7,
+            min_x: 30,
+            min_y: 31,
+            max_x: 32,
+            max_y: 33
+        }
+    );
+
+    let psxm = details.psxm.unwrap();
+    assert_eq!(psxm.mappings.len(), 1024);
+    assert_eq!(psxm.mappings[0].psx_tile, 17);
+    assert_eq!(psxm.mappings[0].reserved, 0xAA55);
+    assert_eq!(psxm.mappings[1].psx_tile, 9);
+}

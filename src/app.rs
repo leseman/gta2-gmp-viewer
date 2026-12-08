@@ -20,6 +20,10 @@ pub struct LoadedMap {
     pub map: GmpMap,
     /// Cached renderer-independent mesh; not rebuilt every egui frame.
     pub mesh: Mesh3D,
+    /// `RGEN` routefinding metadata from PC GTA2 or PlayStation maps.
+    pub rgen: Option<crate::ps1::Rgen>,
+    /// `PSXM` PC-to-PlayStation tile mapping table.
+    pub psxm: Option<crate::ps1::Psxm>,
     /// Camera x/y used for GTA2 `flat`-face culling in `mesh`.
     mesh_flat_camera: [f32; 2],
 }
@@ -32,27 +36,36 @@ impl LoadedMap {
     }
 
     fn from_bytes(path: PathBuf, data: &[u8]) -> Result<Self, String> {
+        let mut rgen = None;
+        let mut psxm = None;
         let (inventory, map) = if data.len() >= 4 && &data[0..4] == b"GBMP" {
             let inventory = inspect_container(data)
                 .map_err(|error| format!("could not inspect {}: {error}", path.display()))?;
             let map = gta2_rs::map::parse_gmp(data)
                 .map_err(|error| format!("could not parse {}: {error}", path.display()))?;
+            if let Some(payload) = inventory_chunk_payload(data, &inventory, b"RGEN") {
+                rgen = Some(crate::ps1::parse_rgen(payload).map_err(|error| {
+                    format!("could not parse RGEN {}: {error}", path.display())
+                })?);
+            }
+            if let Some(payload) = inventory_chunk_payload(data, &inventory, b"PSXM") {
+                psxm = Some(crate::ps1::parse_psxm(payload).map_err(|error| {
+                    format!("could not parse PSXM {}: {error}", path.display())
+                })?);
+            }
             (inventory, map)
         } else if crate::ps1::is_psx_gmp(data) {
+            let details = crate::ps1::parse_psx_gmp_with_metadata(data)
+                .map_err(|error| format!("could not parse PS1 {}: {error}", path.display()))?;
             let inventory = GmpInventory {
                 file_type: *b"CMAP",
                 version_code: 0,
-                chunks: vec![crate::inventory::ChunkInfo {
-                    chunk_type: *b"CMAP",
-                    size: u32::try_from(data.len().saturating_sub(8)).unwrap_or(u32::MAX),
-                    offset: 0,
-                    payload_offset: 8,
-                }],
+                chunks: details.chunks,
                 file_len: data.len(),
             };
-            let map = crate::ps1::parse_psx_gmp(data)
-                .map_err(|error| format!("could not parse PS1 {}: {error}", path.display()))?;
-            (inventory, map)
+            rgen = details.rgen;
+            psxm = details.psxm;
+            (inventory, details.map)
         } else {
             return Err(format!(
                 "could not inspect {}: not a valid PC GBMP or PlayStation CMAP GMP file",
@@ -68,9 +81,31 @@ impl LoadedMap {
             summary,
             map,
             mesh,
+            rgen,
+            psxm,
             mesh_flat_camera: [0.0, 0.0],
         })
     }
+}
+
+fn startup_path(initial_path: Option<PathBuf>, recent_paths: &[PathBuf]) -> Option<PathBuf> {
+    if initial_path.is_some() {
+        return initial_path;
+    }
+    recent_paths.first().cloned()
+}
+
+fn inventory_chunk_payload<'a>(
+    data: &'a [u8],
+    inventory: &GmpInventory,
+    name: &[u8; 4],
+) -> Option<&'a [u8]> {
+    let chunk = inventory
+        .chunks
+        .iter()
+        .find(|chunk| &chunk.chunk_type == name)?;
+    let end = chunk.payload_offset.checked_add(chunk.size as usize)?;
+    data.get(chunk.payload_offset..end)
 }
 
 pub struct App {
@@ -125,7 +160,7 @@ impl App {
                 Err(error) => app.error = Some(format!("could not create native menu: {error}")),
             }
         }
-        if let Some(path) = initial_path {
+        if let Some(path) = startup_path(initial_path, &app.recent_paths) {
             app.load_path(path);
         }
         app
@@ -601,6 +636,145 @@ fn render_mesh_stats(ui: &mut egui::Ui, mesh: &Mesh3D) {
     stat_row(ui, "Unresolved cells", mesh.skipped_cells.to_string());
 }
 
+fn render_extra_metadata(ui: &mut egui::Ui, loaded: &LoadedMap) {
+    ui.heading("Zone inventory");
+    egui::ScrollArea::vertical()
+        .max_height(180.0)
+        .id_salt("zones")
+        .show(ui, |ui| {
+            if loaded.map.zones.is_empty() {
+                ui.small("No zones.");
+            }
+            for zone in &loaded.map.zones {
+                let name = if zone.name.is_empty() {
+                    "(unnamed)".to_string()
+                } else {
+                    zone.name.clone()
+                };
+                let details = format!(
+                    "type {} · x{} y{} · {}×{}",
+                    zone.zone_type, zone.x, zone.y, zone.w, zone.h
+                );
+                stat_row(ui, &name, details);
+            }
+        });
+
+    ui.add_space(12.0);
+    ui.heading("Tile animations");
+    egui::ScrollArea::vertical()
+        .max_height(180.0)
+        .id_salt("animations")
+        .show(ui, |ui| {
+            if loaded.map.tile_animations.is_empty() {
+                ui.small("No tile animations.");
+            }
+            for (index, animation) in loaded.map.tile_animations.iter().enumerate() {
+                let details = format!(
+                    "base {} · rate {} · repeat {} · {} frame(s)",
+                    animation.base,
+                    animation.frame_rate,
+                    animation.repeat,
+                    animation.tiles.len()
+                );
+                stat_row(ui, &format!("Animation {index}"), details);
+            }
+        });
+
+    ui.add_space(12.0);
+    ui.heading("Map objects (MOBJ)");
+    egui::ScrollArea::vertical()
+        .max_height(180.0)
+        .id_salt("map-objects")
+        .show(ui, |ui| {
+            if loaded.map.map_objects.is_empty() {
+                ui.small("No map objects.");
+            }
+            for (index, object) in loaded.map.map_objects.iter().enumerate() {
+                let details = format!(
+                    "type {} · x{:.3} y{:.3} · rotation {:.1}°",
+                    object.object_type, object.x, object.y, object.rotation
+                );
+                stat_row(ui, &format!("Object {index}"), details);
+            }
+        });
+
+    ui.add_space(12.0);
+    ui.heading("Static lights (LGHT)");
+    egui::ScrollArea::vertical()
+        .max_height(180.0)
+        .id_salt("lights")
+        .show(ui, |ui| {
+            if loaded.map.lights.is_empty() {
+                ui.small("No static lights.");
+            }
+            for (index, light) in loaded.map.lights.iter().enumerate() {
+                let [r, g, b] = light.color;
+                let details = format!(
+                    "RGB {r:.3} {g:.3} {b:.3} · pos {:.3},{:.3},{:.3} · radius {:.3} · intensity {:.3}",
+                    light.x, light.y, light.z, light.radius, light.intensity
+                );
+                stat_row(ui, &format!("Light {index}"), details);
+                stat_row(
+                    ui,
+                    "Timing",
+                    format!(
+                        "jitter {} · on {} · off {}",
+                        light.jitter, light.on_time, light.off_time
+                    ),
+                );
+            }
+        });
+
+    ui.add_space(12.0);
+    ui.heading("Route finding (RGEN)");
+    if let Some(rgen) = &loaded.rgen {
+        stat_row(ui, "Junctions", rgen.junction_count.to_string());
+        stat_row(
+            ui,
+            "Horizontal segments",
+            rgen.horizontal_segment_count.to_string(),
+        );
+        stat_row(
+            ui,
+            "Vertical segments",
+            rgen.vertical_segment_count.to_string(),
+        );
+        if let Some(junction) = rgen.junctions.first() {
+            stat_row(
+                ui,
+                "First junction",
+                format!(
+                    "n{} s{} e{} w{} · ({}, {})–({}, {})",
+                    junction.north.junction_id,
+                    junction.south.junction_id,
+                    junction.east.junction_id,
+                    junction.west.junction_id,
+                    junction.min_x,
+                    junction.min_y,
+                    junction.max_x,
+                    junction.max_y
+                ),
+            );
+        }
+    } else {
+        ui.small("No RGEN chunk.");
+    }
+
+    ui.add_space(12.0);
+    ui.heading("PlayStation tile mapping (PSXM)");
+    if let Some(psxm) = &loaded.psxm {
+        let nonzero = psxm.mappings.iter().filter(|m| m.psx_tile != 0).count();
+        let max_tile = psxm.mappings.iter().map(|m| m.psx_tile).max().unwrap_or(0);
+        let reserved = psxm.mappings.iter().filter(|m| m.reserved != 0).count();
+        stat_row(ui, "Entries", psxm.mappings.len().to_string());
+        stat_row(ui, "Nonzero PSX tiles", nonzero.to_string());
+        stat_row(ui, "Maximum PSX tile", max_tile.to_string());
+        stat_row(ui, "Reserved nonzero", reserved.to_string());
+    } else {
+        ui.small("No PSXM chunk.");
+    }
+}
+
 fn render_map_info(ui: &mut egui::Ui, loaded: Option<&LoadedMap>, rendered_mesh: &Mesh3D) {
     let Some(loaded) = loaded else {
         ui.label("No map loaded.");
@@ -692,6 +866,9 @@ fn render_map_info(ui: &mut egui::Ui, loaded: Option<&LoadedMap>, rendered_mesh:
     stat_row(ui, "Map objects", summary.map_objects.to_string());
     stat_row(ui, "Lights", summary.lights.to_string());
     stat_row(ui, "Tile animations", summary.tile_animations.to_string());
+
+    ui.add_space(12.0);
+    render_extra_metadata(ui, loaded);
 
     ui.add_space(12.0);
     ui.heading("Slope indexes");
@@ -847,18 +1024,50 @@ impl App {
                 if self.loaded.is_some() {
                     let bounds = self.rendered_mesh.bounds;
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Reset").clicked() {
+                        let reset = ui
+                            .button("Reset")
+                            .on_hover_text("Reset view and fit (R when viewport active)");
+                        reset.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                reset.enabled(),
+                                "Reset view",
+                            )
+                        });
+                        if reset.clicked() {
                             self.camera.reset();
                             self.camera.fit(bounds);
                         }
-                        if ui.button("Fit").clicked() {
+                        let fit = ui
+                            .button("Fit")
+                            .on_hover_text("Fit map (F when viewport active)");
+                        fit.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, fit.enabled(), "Fit map")
+                        });
+                        if fit.clicked() {
                             self.camera.fit(bounds);
                         }
                         // Right-to-left layout: insert in reverse visual order.
-                        if ui.button("+").on_hover_text("Zoom in").clicked() {
+                        let zoom_in = ui.button("+").on_hover_text("Zoom in (+ or =)");
+                        zoom_in.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                zoom_in.enabled(),
+                                "Zoom in",
+                            )
+                        });
+                        if zoom_in.clicked() {
                             self.camera.zoom_in();
                         }
-                        if ui.button("-").on_hover_text("Zoom out").clicked() {
+                        let zoom_out = ui.button("-").on_hover_text("Zoom out (-)");
+                        zoom_out.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                zoom_out.enabled(),
+                                "Zoom out",
+                            )
+                        });
+                        if zoom_out.clicked() {
                             self.camera.zoom_out();
                         }
                     });

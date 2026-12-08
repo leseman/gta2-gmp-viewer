@@ -37,6 +37,20 @@ fn minimal_dmap_gmp() -> Vec<u8> {
 }
 
 #[test]
+fn persistent_recent_path_is_used_when_no_explicit_path_is_given() {
+    let recent = vec![PathBuf::from("recent.gmp"), PathBuf::from("older.gmp")];
+    assert_eq!(
+        startup_path(Some(PathBuf::from("explicit.gmp")), &recent),
+        Some(PathBuf::from("explicit.gmp"))
+    );
+    assert_eq!(
+        startup_path(None, &recent),
+        Some(PathBuf::from("recent.gmp"))
+    );
+    assert_eq!(startup_path(None, &[]), None);
+}
+
+#[test]
 fn app_starts_without_game_data_or_errors() {
     let app = App::new(None);
 

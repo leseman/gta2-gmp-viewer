@@ -848,7 +848,7 @@ facts unless tied to a known local fixture.
       remains unimplemented.
 - [x] mesh export to OBJ or glTF: currently rendered/filtered triangles;
       Wavefront OBJ and self-contained binary glTF 2.0 (`.glb`); no textures.
-- [ ] persistent last path; keyboard controls; accessible labels.
+- [x] persistent last path / recent maps; keyboard controls; accessible labels.
 
 ### Phase 4 — PlayStation 1 maps
 
@@ -869,7 +869,10 @@ facts unless tied to a known local fixture.
 - [x] Synthetic complete, partial, padding, remap, air, offset, slope,
       malformed-input tests; optional `GMP_VIEWER_PS1_DATA` tests.
 - [x] Source notes: GTAMP §12; community PSX `CMAP`; Valps converter.
-- [ ] Parse PS1 `ZONE`, `ANIM`, `RGEN`, `PSXM`, and other metadata.
+- [x] Parse PS1 `ZONE`, `ANIM`, `RGEN`, `PSXM`; render zone, animation,
+      route-finding, tile-mapping, block, slope, light/object, chunk, and format
+      metadata in **Show map info**; retain unknown chunks in inventory.
+- [x] Share `RGEN` / `PSXM` parsing for released PC GTA2 `RGEN` / `PSXM`.
 - [ ] Convert PS1 `PSXM` tile remapping / PS1 style data; only mesh geometry
       is currently required.
 
@@ -882,7 +885,7 @@ facts unless tied to a known local fixture.
   GMP compression; the latter cannot be restored without reconstruction.
 - Faithful `MapRenderer` rendering, hidden-surface comparison, camera presets
   matching in-game, screenshots.
-- `ZONE`, `MOBJ`, `LGHT`, `ANIM`, `RGEN`, `PSXM`, `EDIT`, `UMAP`.
+- `EDIT`, `UMAP`.
 - `.SCR` scripts, parked cars, map objects, lights, zones overlay.
 - Renderer-agnostic GTA2-RE `mesh3d` extraction.
 - CMAP/DMAP writing, hidden-surface reconstruction, map editing, legacy

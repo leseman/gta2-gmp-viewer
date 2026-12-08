@@ -2,7 +2,8 @@
 
 A standalone, read-only viewer for GTA2 `.GMP` map files. It renders cached
 3D wireframe or solid-shaded mesh with orbit, pan, scroll/pinch zoom, `+` / `-`,
-reset, fit, arrow-key movement, face colours, grid/axes, bounding box,
+reset, fit, arrow-key movement, `F` fit / `R` reset, face colours,
+grid/axes, bounding box,
 inclusive x/y region and z-layer filters, cell inspection, **Edit → Go to**,
 and filter reset. The map heading shows the opened file name; mesh statistics
 are in **Show map info**.
@@ -25,8 +26,11 @@ exports indexed triangles; **glTF** exports a self-contained binary **glTF 2.0**
 
 On macOS these are **native system menus**; other platforms retain the
 in-window egui menu bar. **Show map info** opens a scrollable window containing
-container, block, slope, zone, chunk, and format inventory. macOS accelerators
-include Cmd-O, Cmd-W, Cmd-R, Cmd +/-, Cmd-0/1, and Cmd-I. The collapsible
+container, block, slope, zone, chunk, format, rendered-mesh, map-object, light,
+tile-animation, `RGEN`, `PSXM`, and `ZONE` inventory/details. PlayStation
+`ZONE`, `ANIM`, `RGEN`, and `PSXM` chunks are decoded when present; unknown
+chunks remain listed. macOS accelerators include Cmd-O, Cmd-W, Cmd-R, Cmd +/-,
+Cmd-0/1, and Cmd-I. The collapsible
 sidebar contains **Selected block** and **Filters**. The permanent **Selected
 block** pane shows **X pos**, **Y pos**,
 **Z pos**, **Slope type**, slope kind, block id, and face details after clicking

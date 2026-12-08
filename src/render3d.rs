@@ -173,6 +173,16 @@ pub fn render_mesh_with_mode_and_selection(
     let available = ui.available_size();
     let size = egui::vec2(available.x.max(320.0), available.y.max(240.0));
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+    let response = response
+        .on_hover_text("3D map. Left drag orbit; right/middle drag pan; scroll or pinch zoom.");
+    let response_enabled = response.enabled();
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Image,
+            response_enabled,
+            "3D map; click a rendered block; keyboard movement and zoom controls",
+        )
+    });
     let painter = ui.painter_at(rect);
 
     painter.rect_filled(rect, 4.0, egui::Color32::from_rgb(24, 27, 33));
@@ -212,16 +222,19 @@ pub fn render_mesh_with_mode_and_selection(
         // Arrow keys move the map in screen-space directions. `OrbitCamera::pan`
         // takes drag-style deltas, so pressing an arrow moves the map that way.
         const ARROW_STEP: f32 = 32.0;
-        let (left, right, up, down, zoom_in_key, zoom_out_key) = ui.input(|input| {
-            (
-                input.key_pressed(egui::Key::ArrowLeft),
-                input.key_pressed(egui::Key::ArrowRight),
-                input.key_pressed(egui::Key::ArrowUp),
-                input.key_pressed(egui::Key::ArrowDown),
-                input.key_pressed(egui::Key::Plus) || input.key_pressed(egui::Key::Equals),
-                input.key_pressed(egui::Key::Minus),
-            )
-        });
+        let (left, right, up, down, zoom_in_key, zoom_out_key, fit_key, reset_key) =
+            ui.input(|input| {
+                (
+                    input.key_pressed(egui::Key::ArrowLeft),
+                    input.key_pressed(egui::Key::ArrowRight),
+                    input.key_pressed(egui::Key::ArrowUp),
+                    input.key_pressed(egui::Key::ArrowDown),
+                    input.key_pressed(egui::Key::Plus) || input.key_pressed(egui::Key::Equals),
+                    input.key_pressed(egui::Key::Minus),
+                    input.key_pressed(egui::Key::F),
+                    input.key_pressed(egui::Key::R),
+                )
+            });
         let mut arrow_delta = egui::Vec2::ZERO;
         if left {
             arrow_delta.x -= ARROW_STEP;
@@ -243,6 +256,13 @@ pub fn render_mesh_with_mode_and_selection(
         }
         if zoom_out_key {
             camera.zoom_out();
+        }
+        if fit_key {
+            camera.fit(mesh.bounds);
+        }
+        if reset_key {
+            camera.reset();
+            camera.fit(mesh.bounds);
         }
     }
     if response.double_clicked() {
@@ -283,7 +303,7 @@ pub fn render_mesh_with_mode_and_selection(
     painter.text(
         rect.left_bottom() + egui::vec2(12.0, -12.0),
         egui::Align2::LEFT_BOTTOM,
-        "Left drag orbit · right/middle drag pan · scroll/pinch zoom · +/- zoom · arrows move · double-click fit",
+        "Left drag orbit · right/middle drag pan · scroll/pinch zoom · +/- zoom · arrows move · F fit · R reset · double-click fit",
         egui::FontId::proportional(12.0),
         egui::Color32::from_rgb(140, 150, 165),
     );
