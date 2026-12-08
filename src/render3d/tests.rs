@@ -375,6 +375,21 @@ fn tiles_render_mode_emits_textured_atlas_triangles() {
 }
 
 #[test]
+fn tiles_are_shaded_without_face_palette_tint() {
+    // Tile textures must keep their own colours; the solid-mode face palette
+    // (for example the purple diagonal faces) must not tint them.
+    for world in [
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 1.0, 1.0]],
+    ] {
+        let color = shaded_tile_color(world);
+        assert_eq!(color.r(), color.g());
+        assert_eq!(color.g(), color.b());
+        assert_eq!(color.a(), 255);
+    }
+}
+
+#[test]
 fn atlas_uv_maps_tiles_to_distinct_atlas_cells() {
     let tile0 = atlas_uv(0, 0.0, 0.0);
     let tile1 = atlas_uv(1, 0.0, 0.0);

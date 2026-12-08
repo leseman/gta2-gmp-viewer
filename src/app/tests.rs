@@ -362,6 +362,37 @@ fn go_to_dialog_renders_x_y_z_inputs() {
 }
 
 #[test]
+fn controls_dialog_lists_map_navigation_input() {
+    let ctx = egui::Context::default();
+    let mut app = App::new(None);
+    app.show_controls = true;
+    let mut first = ctx.run_ui(egui::RawInput::default(), |ui| {
+        app.render_controls_dialog(ui);
+    });
+    first.textures_delta.clear();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        app.render_controls_dialog(ui);
+    });
+    output.textures_delta.clear();
+
+    let mut rendered = String::new();
+    for clipped in &output.shapes {
+        collect_shape_text(&clipped.shape, &mut rendered);
+    }
+    for expected in [
+        "Controls",
+        "Map navigation",
+        "Left-drag",
+        "Right-drag or middle-drag",
+        "Scroll or pinch",
+        "Arrow keys",
+        "double-click",
+    ] {
+        assert!(rendered.contains(expected), "missing {expected}");
+    }
+}
+
+#[test]
 fn loading_a_map_clears_selection() {
     let mut app = App::new(None);
     app.selected_cell = Some([1, 2, 3]);

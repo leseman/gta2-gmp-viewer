@@ -126,6 +126,7 @@ pub struct App {
     selected_cell: Option<[i32; 3]>,
     show_map_info: bool,
     show_go_to: bool,
+    show_controls: bool,
     go_to_input: [i32; 3],
     #[cfg(target_os = "macos")]
     native_menu: Option<crate::native_menu::NativeMenu>,
@@ -155,6 +156,7 @@ impl App {
             selected_cell: None,
             show_map_info: false,
             show_go_to: false,
+            show_controls: false,
             go_to_input: [0, 0, 0],
             #[cfg(target_os = "macos")]
             native_menu: None,
@@ -509,6 +511,13 @@ impl App {
                     ui.close();
                 }
             });
+
+            ui.menu_button("Help", |ui| {
+                if ui.button("Controls").clicked() {
+                    self.show_controls = true;
+                    ui.close();
+                }
+            });
         });
     }
 
@@ -567,6 +576,7 @@ impl App {
                     self.render_mode = RenderMode::Tiles;
                 }
                 crate::native_menu::NativeMenuAction::ShowMapInfo => self.show_map_info = true,
+                crate::native_menu::NativeMenuAction::Controls => self.show_controls = true,
             }
         }
     }
@@ -1064,6 +1074,63 @@ impl App {
         self.show_go_to = open;
     }
 
+    fn render_controls_dialog(&mut self, ui: &mut egui::Ui) {
+        if !self.show_controls {
+            return;
+        }
+
+        let mut open = self.show_controls;
+        egui::Window::new("Controls")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(380.0)
+            .show(ui.ctx(), |dialog| {
+                dialog.heading("Map navigation");
+                dialog.add_space(4.0);
+                egui::Grid::new("controls-navigation")
+                    .num_columns(2)
+                    .spacing([24.0, 6.0])
+                    .show(dialog, |grid| {
+                        for (action, input) in [
+                            ("Orbit", "Left-drag"),
+                            ("Pan", "Right-drag or middle-drag"),
+                            ("Zoom", "Scroll or pinch"),
+                            ("Zoom in / out", "+ or -"),
+                            ("Move", "Arrow keys"),
+                            ("Fit map", "F or double-click"),
+                            ("Reset view", "R"),
+                            ("Select block", "Click a rendered block"),
+                            ("Go to cell", "Edit → Go to"),
+                        ] {
+                            grid.label(action);
+                            grid.label(input);
+                            grid.end_row();
+                        }
+                    });
+                dialog.add_space(8.0);
+                dialog.heading("Rendering");
+                dialog.add_space(4.0);
+                egui::Grid::new("controls-rendering")
+                    .num_columns(2)
+                    .spacing([24.0, 6.0])
+                    .show(dialog, |grid| {
+                        for (action, input) in [
+                            ("Render mode", "View → Render"),
+                            ("Load style tiles", "File → Open Style…"),
+                            ("Map details", "Map → Show map info"),
+                        ] {
+                            grid.label(action);
+                            grid.label(input);
+                            grid.end_row();
+                        }
+                    });
+                dialog.add_space(8.0);
+                dialog.small("Keyboard shortcuts apply while the 3D view is hovered or focused.");
+            });
+        self.show_controls = open;
+    }
+
     fn viewport_title(&self) -> String {
         if let Some(loaded) = &self.loaded {
             return file_name(&loaded.path);
@@ -1221,6 +1288,7 @@ impl eframe::App for App {
         }
 
         self.render_go_to_dialog(ui);
+        self.render_controls_dialog(ui);
         self.viewport(ui);
     }
 }

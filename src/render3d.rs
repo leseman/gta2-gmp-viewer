@@ -608,12 +608,7 @@ fn render_tiles_mesh(
             continue;
         }
 
-        let face = mesh
-            .triangle_faces
-            .get(triangle_index)
-            .copied()
-            .unwrap_or(FaceKind::Lid);
-        let color = shaded_face_color(face, world);
+        let color = shaded_tile_color(world);
         for corner in 1..screen_polygon.len() - 1 {
             let output_view = [
                 clipped[0].view,
@@ -743,12 +738,21 @@ pub(crate) fn atlas_uv(tile_id: u16, u: f32, v: f32) -> egui::Pos2 {
     )
 }
 
-fn shaded_face_color(face: FaceKind, world: [Point3; 3]) -> egui::Color32 {
+fn face_intensity(world: [Point3; 3]) -> f32 {
     let normal = normalize(cross(sub(world[1], world[0]), sub(world[2], world[0])))
         .unwrap_or([0.0, 0.0, 1.0]);
     let light = normalize([-0.4, -0.5, 1.0]).unwrap_or([0.0, 0.0, 1.0]);
-    let intensity = 0.42 + 0.58 * dot(normal, light).max(0.0);
-    scale_color(face_color(face), intensity.clamp(0.0, 1.0))
+    (0.42 + 0.58 * dot(normal, light).max(0.0)).clamp(0.0, 1.0)
+}
+
+fn shaded_face_color(face: FaceKind, world: [Point3; 3]) -> egui::Color32 {
+    scale_color(face_color(face), face_intensity(world))
+}
+
+/// Tiles keep the colours from the style file; only brightness is shaded so
+/// the face palette does not tint the texture (for example, purple diagonals).
+fn shaded_tile_color(world: [Point3; 3]) -> egui::Color32 {
+    scale_color(egui::Color32::WHITE, face_intensity(world))
 }
 
 fn scale_color(color: egui::Color32, factor: f32) -> egui::Color32 {

@@ -29,6 +29,7 @@ pub enum NativeMenuAction {
     RenderSolid,
     RenderTiles,
     ShowMapInfo,
+    Controls,
 }
 
 pub struct NativeMenu {
@@ -55,6 +56,7 @@ pub struct NativeMenu {
     render_tiles: MenuId,
     render_tiles_item: CheckMenuItem,
     show_map_info: MenuId,
+    controls: MenuId,
 }
 
 impl NativeMenu {
@@ -102,6 +104,11 @@ impl NativeMenu {
             true,
             Some(Accelerator::new(command, Code::KeyI)),
         );
+        let controls = MenuItem::new(
+            "Controls",
+            true,
+            Some(Accelerator::new(command, Code::Slash)),
+        );
 
         let open_map_id = open_map.id().clone();
         let open_style_id = open_style.id().clone();
@@ -112,6 +119,7 @@ impl NativeMenu {
         let fit_id = fit.id().clone();
         let reset_id = reset.id().clone();
         let show_map_info_id = show_map_info.id().clone();
+        let controls_id = controls.id().clone();
 
         let recent_items = [
             MenuItem::new("Recent 1", false, None),
@@ -224,10 +232,14 @@ impl NativeMenu {
         .map_err(|error| format!("could not create View menu: {error}"))?;
         let map_menu = Submenu::with_items("Map", true, &[&show_map_info])
             .map_err(|error| format!("could not create Map menu: {error}"))?;
+        let help_menu = Submenu::with_items("Help", true, &[&controls])
+            .map_err(|error| format!("could not create Help menu: {error}"))?;
 
         let menu = Menu::new();
-        menu.append_items(&[&app_menu, &file_menu, &edit_menu, &view_menu, &map_menu])
-            .map_err(|error| format!("could not append native menus: {error}"))?;
+        menu.append_items(&[
+            &app_menu, &file_menu, &edit_menu, &view_menu, &map_menu, &help_menu,
+        ])
+        .map_err(|error| format!("could not append native menus: {error}"))?;
         menu.init_for_nsapp();
 
         Ok(Self {
@@ -254,6 +266,7 @@ impl NativeMenu {
             render_tiles: render_tiles_id,
             render_tiles_item,
             show_map_info: show_map_info_id,
+            controls: controls_id,
         })
     }
 
@@ -334,6 +347,8 @@ impl NativeMenu {
                 NativeMenuAction::RenderTiles
             } else if event.id == self.show_map_info {
                 NativeMenuAction::ShowMapInfo
+            } else if event.id == self.controls {
+                NativeMenuAction::Controls
             } else {
                 continue;
             };
