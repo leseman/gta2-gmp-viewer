@@ -6,6 +6,7 @@ mod mesh;
 mod mesh_export;
 #[cfg(target_os = "macos")]
 mod native_menu;
+mod overview;
 mod ps1;
 mod recent;
 mod render3d;

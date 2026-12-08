@@ -30,6 +30,7 @@ pub enum NativeMenuAction {
     RenderWireframe,
     RenderSolid,
     RenderTiles,
+    RenderTopDown,
     ShowMapInfo,
     Controls,
 }
@@ -58,6 +59,8 @@ pub struct NativeMenu {
     render_solid_item: CheckMenuItem,
     render_tiles: MenuId,
     render_tiles_item: CheckMenuItem,
+    render_top_down: MenuId,
+    render_top_down_item: CheckMenuItem,
     show_map_info: MenuId,
     controls: MenuId,
 }
@@ -180,6 +183,13 @@ impl NativeMenu {
             None,
         );
         let render_tiles_id = render_tiles_item.id().clone();
+        let render_top_down_item = CheckMenuItem::new(
+            crate::render3d::RenderMode::TopDown.label(),
+            true,
+            false,
+            None,
+        );
+        let render_top_down_id = render_top_down_item.id().clone();
         let render_menu = Submenu::with_items(
             "Render",
             true,
@@ -187,6 +197,7 @@ impl NativeMenu {
                 &render_wireframe_item,
                 &render_solid_item,
                 &render_tiles_item,
+                &render_top_down_item,
             ],
         )
         .map_err(|error| format!("could not create Render menu: {error}"))?;
@@ -275,6 +286,8 @@ impl NativeMenu {
             render_solid_item,
             render_tiles: render_tiles_id,
             render_tiles_item,
+            render_top_down: render_top_down_id,
+            render_top_down_item,
             show_map_info: show_map_info_id,
             controls: controls_id,
         })
@@ -318,6 +331,8 @@ impl NativeMenu {
             .set_checked(mode == crate::render3d::RenderMode::Solid);
         self.render_tiles_item
             .set_checked(mode == crate::render3d::RenderMode::Tiles);
+        self.render_top_down_item
+            .set_checked(mode == crate::render3d::RenderMode::TopDown);
     }
 
     pub fn drain_actions(&self) -> Vec<NativeMenuAction> {
@@ -358,6 +373,8 @@ impl NativeMenu {
                 NativeMenuAction::RenderSolid
             } else if event.id == self.render_tiles {
                 NativeMenuAction::RenderTiles
+            } else if event.id == self.render_top_down {
+                NativeMenuAction::RenderTopDown
             } else if event.id == self.show_map_info {
                 NativeMenuAction::ShowMapInfo
             } else if event.id == self.controls {

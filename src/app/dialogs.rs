@@ -62,6 +62,7 @@ impl App {
             self.filter = filter;
             self.selected_cell = None;
             self.rendered_mesh_dirty = true;
+            self.overview_dirty = true;
         }
     }
 

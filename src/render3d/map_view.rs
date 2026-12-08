@@ -1,0 +1,184 @@
+//! Top-down world map (minimap) rendering.
+
+use super::*;
+use crate::overview::{MapOverview, MapSurface};
+
+pub(super) const WATER_COLOR: egui::Color32 = egui::Color32::from_rgb(18, 42, 92);
+pub(super) const FIELD_COLOR: egui::Color32 = egui::Color32::from_rgb(52, 112, 56);
+pub(super) const ROAD_COLOR: egui::Color32 = egui::Color32::from_rgb(96, 100, 108);
+pub(super) const PAVEMENT_COLOR: egui::Color32 = egui::Color32::from_rgb(138, 100, 66);
+
+pub(super) fn surface_color(surface: MapSurface) -> egui::Color32 {
+    match surface {
+        MapSurface::Water => WATER_COLOR,
+        MapSurface::Field => FIELD_COLOR,
+        MapSurface::Road => ROAD_COLOR,
+        MapSurface::Pavement => PAVEMENT_COLOR,
+    }
+}
+
+/// Draw a north-up, top-down map of the block surfaces. Returns the clicked
+/// source cell, if any.
+pub(crate) fn render_map_overview(
+    ui: &mut egui::Ui,
+    overview: &MapOverview,
+    selected_cell: Option<[i32; 3]>,
+) -> (egui::Response, Option<[i32; 3]>) {
+    let available = ui.available_size();
+    let size = egui::vec2(available.x.max(320.0), available.y.max(240.0));
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Image,
+            response.enabled(),
+            "Top-down map; click a cell to select it",
+        )
+    });
+    let painter = ui.painter_at(rect);
+
+    painter.rect_filled(rect, 4.0, egui::Color32::from_rgb(24, 27, 33));
+    painter.rect_stroke(
+        rect,
+        4.0,
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(55, 61, 72)),
+        egui::StrokeKind::Inside,
+    );
+
+    let Some([min_x, min_y, max_x, max_y]) = overview.bounds() else {
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "No map cells to show",
+            egui::FontId::proportional(14.0),
+            egui::Color32::from_rgb(150, 160, 175),
+        );
+        return (response, None);
+    };
+
+    let columns = (max_x - min_x + 1) as f32;
+    let rows = (max_y - min_y + 1) as f32;
+    let inner = rect.shrink(16.0);
+    let cell_size = (inner.width() / columns)
+        .min(inner.height() / rows)
+        .max(0.5);
+    let map_rect = egui::Rect::from_center_size(
+        inner.center(),
+        egui::vec2(columns * cell_size, rows * cell_size),
+    );
+    let cell_rect = |x: i32, y: i32| {
+        egui::Rect::from_min_size(
+            map_rect.min
+                + egui::vec2(
+                    (x - min_x) as f32 * cell_size,
+                    (y - min_y) as f32 * cell_size,
+                ),
+            egui::vec2(cell_size, cell_size),
+        )
+    };
+
+    for cell in &overview.cells {
+        painter.rect_filled(
+            cell_rect(cell.cell[0], cell.cell[1]),
+            0.0,
+            surface_color(cell.surface),
+        );
+    }
+
+    painter.rect_stroke(
+        map_rect,
+        0.0,
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(70, 78, 92)),
+        egui::StrokeKind::Outside,
+    );
+
+    if let Some([x, y, _]) = selected_cell {
+        if (min_x..=max_x).contains(&x) && (min_y..=max_y).contains(&y) {
+            painter.rect_stroke(
+                cell_rect(x, y),
+                0.0,
+                egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 225, 85)),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
+
+    let picked = response
+        .clicked()
+        .then(|| response.interact_pointer_pos())
+        .flatten()
+        .and_then(|position| {
+            if !map_rect.contains(position) {
+                return None;
+            }
+            let x = min_x + ((position.x - map_rect.min.x) / cell_size).floor() as i32;
+            let y = min_y + ((position.y - map_rect.min.y) / cell_size).floor() as i32;
+            overview.surface_at(x, y).map(|cell| cell.cell)
+        });
+
+    (response, picked)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::overview::OverviewCell;
+
+    #[test]
+    fn every_surface_has_its_assigned_colour() {
+        assert_eq!(surface_color(MapSurface::Water).r(), 18);
+        assert!(surface_color(MapSurface::Water).b() > surface_color(MapSurface::Water).g());
+        assert!(surface_color(MapSurface::Field).g() > surface_color(MapSurface::Field).r());
+        // All four surfaces render distinctly.
+        let colors = [
+            surface_color(MapSurface::Water),
+            surface_color(MapSurface::Field),
+            surface_color(MapSurface::Road),
+            surface_color(MapSurface::Pavement),
+        ];
+        for (i, a) in colors.iter().enumerate() {
+            for b in &colors[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+    }
+
+    #[test]
+    fn renders_cells_and_reports_clicked_cells_without_panic() {
+        let overview = MapOverview {
+            cells: vec![
+                OverviewCell {
+                    cell: [0, 0, 0],
+                    surface: MapSurface::Water,
+                },
+                OverviewCell {
+                    cell: [1, 0, 0],
+                    surface: MapSurface::Road,
+                },
+                OverviewCell {
+                    cell: [0, 1, 0],
+                    surface: MapSurface::Field,
+                },
+                OverviewCell {
+                    cell: [1, 1, 0],
+                    surface: MapSurface::Pavement,
+                },
+            ],
+        };
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            render_map_overview(ui, &overview, Some([1, 0, 0]));
+        });
+        output.textures_delta.clear();
+        assert!(!output.shapes.is_empty());
+    }
+
+    #[test]
+    fn renders_empty_overview() {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            render_map_overview(ui, &MapOverview::default(), None);
+        });
+        output.textures_delta.clear();
+        assert!(!output.shapes.is_empty());
+    }
+}

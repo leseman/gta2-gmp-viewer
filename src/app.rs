@@ -15,7 +15,10 @@ use crate::mesh::{
     extract_mesh_with_projection, extract_mesh_with_projection_filtered, Bounds3, Gta2Projection,
     Mesh3D, MeshFilter,
 };
-use crate::render3d::{render_mesh_with_mode_and_selection_and_style, OrbitCamera, RenderMode};
+use crate::overview::{build_map_overview, default_water_tiles, MapOverview};
+use crate::render3d::{
+    render_map_overview, render_mesh_with_mode_and_selection_and_style, OrbitCamera, RenderMode,
+};
 use eframe::egui;
 use gta2_rs::map::{face_flat, GmpMap};
 use std::path::{Path, PathBuf};
@@ -129,6 +132,8 @@ pub struct App {
     filter: MeshFilter,
     rendered_mesh: Mesh3D,
     rendered_mesh_dirty: bool,
+    overview: MapOverview,
+    overview_dirty: bool,
     style: Option<crate::style::LoadedStyle>,
     style_texture: Option<egui::TextureHandle>,
     style_error: Option<String>,
@@ -156,6 +161,8 @@ impl App {
             filter: MeshFilter::default(),
             rendered_mesh: Mesh3D::default(),
             rendered_mesh_dirty: false,
+            overview: MapOverview::default(),
+            overview_dirty: false,
             style: None,
             style_texture: None,
             style_error: None,
@@ -201,6 +208,7 @@ impl App {
                 self.error = None;
                 self.camera.fit(mesh_bounds);
                 self.rebuild_rendered_mesh();
+                self.overview_dirty = true;
                 self.remember_recent(path.clone());
                 if self.style.is_none() {
                     self.try_load_matching_style(&path);
@@ -211,6 +219,8 @@ impl App {
                 self.error = Some(error);
                 self.status = None;
                 self.loaded_path = Some(path);
+                self.overview = MapOverview::default();
+                self.overview_dirty = false;
             }
         }
     }
@@ -343,6 +353,7 @@ impl App {
             Ok(style) => {
                 self.style = Some(style);
                 self.style_texture = None;
+                self.overview_dirty = true;
                 self.style_error = None;
                 self.status = Some(format!("Loaded style {}.", path.display()));
             }
@@ -400,6 +411,8 @@ impl App {
         self.loaded_path = None;
         self.rendered_mesh = Mesh3D::default();
         self.rendered_mesh_dirty = false;
+        self.overview = MapOverview::default();
+        self.overview_dirty = false;
         self.error = None;
         self.status = Some("Choose a GTA2 .GMP map; no game data is bundled.".to_string());
         self.path_input.clear();
@@ -480,6 +493,26 @@ impl App {
         self.rendered_mesh_dirty = false;
     }
 
+    /// Rebuild the top-down surface map for the current filter and style.
+    fn rebuild_overview(&mut self) {
+        self.overview_dirty = false;
+        let overview = match &self.loaded {
+            Some(loaded) => {
+                let fallback;
+                let water_tiles = match &self.style {
+                    Some(style) => &style.water_tiles,
+                    None => {
+                        fallback = default_water_tiles();
+                        &fallback
+                    }
+                };
+                build_map_overview(&loaded.map, self.filter, water_tiles)
+            }
+            None => MapOverview::default(),
+        };
+        self.overview = overview;
+    }
+
     fn viewport_title(&self) -> String {
         if let Some(loaded) = &self.loaded {
             return file_name(&loaded.path);
@@ -555,31 +588,42 @@ impl App {
             }
             ui.separator();
 
-            self.sync_mesh_with_camera();
-            if self.rendered_mesh_dirty {
-                self.rebuild_rendered_mesh();
-            }
             if self.loaded.is_some() {
-                if self.style_texture.is_none() {
-                    if let Some(style) = &self.style {
-                        self.style_texture = Some(crate::render3d::build_style_atlas(
-                            ui.ctx(),
-                            &style.tiles,
-                            format!("style-atlas-{}", style.name),
-                        ));
-                    }
+                if self.overview_dirty {
+                    self.rebuild_overview();
                 }
-                let style_texture = self.style_texture.as_ref().map(|texture| texture.id());
-                let (response, picked_cell) = render_mesh_with_mode_and_selection_and_style(
-                    ui,
-                    &self.rendered_mesh,
-                    &mut self.camera,
-                    self.render_mode,
-                    self.selected_cell,
-                    style_texture,
-                );
-                if response.clicked() {
-                    self.selected_cell = picked_cell;
+                if self.render_mode == RenderMode::TopDown {
+                    let (response, picked_cell) =
+                        render_map_overview(ui, &self.overview, self.selected_cell);
+                    if response.clicked() {
+                        self.selected_cell = picked_cell;
+                    }
+                } else {
+                    self.sync_mesh_with_camera();
+                    if self.rendered_mesh_dirty {
+                        self.rebuild_rendered_mesh();
+                    }
+                    if self.style_texture.is_none() {
+                        if let Some(style) = &self.style {
+                            self.style_texture = Some(crate::render3d::build_style_atlas(
+                                ui.ctx(),
+                                &style.tiles,
+                                format!("style-atlas-{}", style.name),
+                            ));
+                        }
+                    }
+                    let style_texture = self.style_texture.as_ref().map(|texture| texture.id());
+                    let (response, picked_cell) = render_mesh_with_mode_and_selection_and_style(
+                        ui,
+                        &self.rendered_mesh,
+                        &mut self.camera,
+                        self.render_mode,
+                        self.selected_cell,
+                        style_texture,
+                    );
+                    if response.clicked() {
+                        self.selected_cell = picked_cell;
+                    }
                 }
             } else {
                 ui.vertical_centered(|ui| {

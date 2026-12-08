@@ -1,7 +1,7 @@
 # GMP Viewer
 
 A standalone, read-only viewer for GTA2 `.GMP` map files. It renders cached
-3D wireframe, solid-shaded, or style-tile mesh with orbit, pan, scroll/pinch zoom, `+` / `-`,
+3D wireframe, solid-shaded, style-tile, or top-down map views with orbit, pan, scroll/pinch zoom, `+` / `-`,
 reset, fit, arrow-key movement across the map, `F` fit / `R` reset, face colours,
 grid/axes, bounding box,
 inclusive x/y region and z-layer filters, cell inspection, **Edit → Go to**,
@@ -16,7 +16,7 @@ Menu bar:
 - **Edit:** **Go to** a cell by X/Y/Z position; the selected cell is framed in view;
   **Map dimensions** opens the inclusive x/y region and z-layer filter sliders
 - **View:** Zoom in, Zoom out, Fit, Reset,
-  **Render → Wireframe / Solid shaded / Tiles**
+  **Render → Wireframe / Solid shaded / Tiles / Top-down map**
 - **Map:** **Show map info**, including rendered-mesh triangle/vertex/edge counts,
   cells, emitted cells, and unresolved cells
 
@@ -57,6 +57,14 @@ near-plane UV interpolation into a 992-tile atlas. Current rendering applies
 face shading; it does not yet apply GTA2 original lighting, `ANIM` frame
 remapping, `PSXM` conversion, or PlayStation-style tile conversion. If no style
 is loaded, Tiles temporarily uses Solid shaded and shows a prompt.
+
+**Top-down map:** **Render → Top-down map** draws a north-up world map. Every
+non-air column shows its highest non-air block within the active **Map
+dimensions** filter. Colours: dark blue **water**, green **field**, grey
+**road**, brown **pavement**. Water blocks are field blocks whose lid tile is
+in the loaded style's `SPEC` water group (with stock water tiles as a fallback);
+other field blocks are field. Air blocks are transparent. Click a cell to select
+it. The currently selected cell is outlined.
 
 **Accurate GTA2 geometry:** ordinary blocks; gradient slopes; diagonal walls;
 triangular diagonal slopes; partial blocks and corner blocks; GTA2 `flat`

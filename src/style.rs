@@ -8,6 +8,8 @@ pub struct LoadedStyle {
     pub path: PathBuf,
     pub name: String,
     pub tiles: Vec<StyTile>,
+    /// Tiles in the style's `SPEC` water group, if present.
+    pub water_tiles: Vec<u16>,
 }
 
 impl LoadedStyle {
@@ -27,10 +29,14 @@ impl LoadedStyle {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.display().to_string());
+        let water_tiles = (0..gta2_rs::sty::TILE_COUNT as u16)
+            .filter(|&tile| sty.tile_groups.is_water(tile))
+            .collect();
         Ok(Self {
             path: path.to_path_buf(),
             name,
             tiles,
+            water_tiles,
         })
     }
 }
@@ -89,6 +95,9 @@ mod tests {
                 .tiles
                 .iter()
                 .any(|tile| tile.pixels.iter().any(|p| *p != 0)));
+            if name == "bil.sty" {
+                assert!(style.water_tiles.contains(&608), "{name}");
+            }
         }
     }
 

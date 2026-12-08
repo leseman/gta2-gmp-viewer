@@ -144,6 +144,11 @@ impl App {
                         RenderMode::Tiles,
                         RenderMode::Tiles.label(),
                     );
+                    ui.radio_value(
+                        &mut self.render_mode,
+                        RenderMode::TopDown,
+                        RenderMode::TopDown.label(),
+                    );
                 });
             });
 
@@ -219,6 +224,9 @@ impl App {
                 }
                 crate::native_menu::NativeMenuAction::RenderTiles => {
                     self.render_mode = RenderMode::Tiles;
+                }
+                crate::native_menu::NativeMenuAction::RenderTopDown => {
+                    self.render_mode = RenderMode::TopDown;
                 }
                 crate::native_menu::NativeMenuAction::ShowMapInfo => self.show_map_info = true,
                 crate::native_menu::NativeMenuAction::MapDimensions => {

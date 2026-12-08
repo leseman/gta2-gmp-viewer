@@ -10,12 +10,14 @@
 use crate::mesh::{Bounds3, FaceKind, Mesh3D, Point3};
 use eframe::egui;
 
+mod map_view;
 mod math;
 mod overlay;
 mod picking;
 mod solid;
 mod tiles;
 
+pub(crate) use map_view::render_map_overview;
 use math::{cross, dot, normalize, sub};
 use overlay::{draw_edge, render_axes, render_bounding_box, render_grid};
 pub(crate) use picking::pick_cell;
@@ -152,6 +154,7 @@ pub enum RenderMode {
     Wireframe,
     Solid,
     Tiles,
+    TopDown,
 }
 
 impl RenderMode {
@@ -160,6 +163,7 @@ impl RenderMode {
             Self::Wireframe => "Wireframe",
             Self::Solid => "Solid shaded",
             Self::Tiles => "Tiles",
+            Self::TopDown => "Top-down map",
         }
     }
 }
@@ -363,6 +367,8 @@ pub fn render_mesh_with_mode_and_selection_and_style(
                 );
             }
         }
+        // Top-down maps are rendered by `render_map_overview`, not the 3D pipeline.
+        RenderMode::TopDown => {}
     }
     if let Some(cell) = selected_cell {
         render_selection_highlight(&painter, rect, camera, cell);
