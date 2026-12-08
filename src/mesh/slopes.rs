@@ -529,15 +529,13 @@ fn add_quad(mesh: &mut Mesh3D, face: u16, world: [Point3; 4], kind: FaceKind, ab
     mesh.push_quad_rendered_in_cell(world, kind, cell, tile_id, uvs);
 }
 
+/// `uvs` are the final triangle UVs: callers apply [`triangle_uv`] once.
 fn add_tri(mesh: &mut Mesh3D, face: u16, world: [Point3; 3], uvs: [(f32, f32); 3]) {
     if face == 0 || !face_drawn(face) {
         return;
     }
     let tile_id = face_tile(face);
-    let uvs = uvs.map(|(u, v)| {
-        let (u, v) = triangle_uv(face, u, v);
-        [u, v]
-    });
+    let uvs = uvs.map(|(u, v)| [u, v]);
     let cell = mesh.current_cell.unwrap_or([0; 3]);
     mesh.push_tri_rendered_in_cell(world, FaceKind::DiagonalLid, cell, tile_id, uvs);
 }

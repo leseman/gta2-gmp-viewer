@@ -586,6 +586,54 @@ fn triangular_diagonal_chamfer_has_lid_triangle() {
 }
 
 #[test]
+fn triangular_diagonal_applies_flip_to_cut_face_uvs_once() {
+    // bil.gmp cell (236,190,3): a lidless triangular slope whose cut face is
+    // the left wall, tile 769 with the flip bit and a 180 degree rotation.
+    // Applying the flip/rotation transform twice (once when building the
+    // triangle, once when adding it) cancels the flip and shows the tile
+    // mirrored, so the final UVs must match a single application.
+    let mut block = full_block();
+    block.slope_type = 51 << 2;
+    block.lid = 0x3FF;
+    block.left = 0xA301;
+    let mesh = extract_mesh(&one_block_map(block));
+
+    let index = mesh
+        .triangle_tile_ids
+        .iter()
+        .position(|&tile| tile == 769)
+        .expect("cut face tile 769 was not emitted");
+    // Canonical triangle (0.5,0), (1,1), (0,1) flipped in u and rotated 180°.
+    assert_eq!(
+        mesh.triangle_uvs[index],
+        [[0.5, 1.0], [1.0, 0.0], [0.0, 0.0]]
+    );
+}
+
+#[test]
+fn bil_flipped_triangular_cut_face_uses_flipped_uvs() {
+    let Some(root) = std::env::var_os("GMP_VIEWER_TEST_DATA") else {
+        return;
+    };
+    let Ok(data) = std::fs::read(std::path::PathBuf::from(root).join("bil.gmp")) else {
+        return;
+    };
+    let map = gta2_rs::map::parse_gmp(&data).unwrap();
+    let mesh = extract_mesh(&map);
+    let index = mesh
+        .triangle_tile_ids
+        .iter()
+        .enumerate()
+        .find(|(index, &tile)| tile == 769 && mesh.triangle_cells[*index] == [236, 190, 3])
+        .map(|(index, _)| index)
+        .expect("flipped left cut face at (236,190,3) was not emitted");
+    assert_eq!(
+        mesh.triangle_uvs[index],
+        [[0.5, 1.0], [1.0, 0.0], [0.0, 0.0]]
+    );
+}
+
+#[test]
 fn every_gta2_slope_type_emits_finite_deterministic_geometry() {
     for slope_idx in 0_u8..=61 {
         let map = one_block_map(slope_block(slope_idx));
