@@ -255,7 +255,7 @@ fn near_plane_clipping_preserves_visible_triangle_and_rejects_hidden_triangle() 
 #[test]
 fn render_empty_and_populated_meshes_without_panic() {
     let empty_output = render(&Mesh3D::default());
-    assert!(!empty_output.shapes.is_empty()); // viewport + instructions
+    assert!(!empty_output.shapes.is_empty()); // viewport background and border
 
     let mut mesh = Mesh3D::default();
     mesh.push_quad(

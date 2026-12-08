@@ -193,8 +193,6 @@ pub fn render_mesh_with_mode_and_selection_and_style(
     let available = ui.available_size();
     let size = egui::vec2(available.x.max(320.0), available.y.max(240.0));
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-    let response = response
-        .on_hover_text("3D map. Left drag orbit; right/middle drag pan; scroll or pinch zoom.");
     let response_enabled = response.enabled();
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
@@ -333,14 +331,6 @@ pub fn render_mesh_with_mode_and_selection_and_style(
     if let Some(cell) = selected_cell {
         render_selection_highlight(&painter, rect, camera, cell);
     }
-
-    painter.text(
-        rect.left_bottom() + egui::vec2(12.0, -12.0),
-        egui::Align2::LEFT_BOTTOM,
-        "Left drag orbit · right/middle drag pan · scroll/pinch zoom · +/- zoom · arrows move · F fit · R reset · double-click fit",
-        egui::FontId::proportional(12.0),
-        egui::Color32::from_rgb(140, 150, 165),
-    );
 
     if mesh.edges.is_empty() {
         painter.text(
