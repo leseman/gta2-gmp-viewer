@@ -19,6 +19,14 @@ pub(super) fn surface_color(surface: MapSurface) -> egui::Color32 {
 
 /// Draw a north-up, top-down map of the block surfaces. Returns the clicked
 /// source cell, if any.
+pub(crate) fn render_map_overview(
+    ui: &mut egui::Ui,
+    overview: &MapOverview,
+    selected_cell: Option<[i32; 3]>,
+) -> (egui::Response, Option<[i32; 3]>) {
+    render_map_overview_with_zones(ui, overview, selected_cell, &[])
+}
+
 pub(crate) fn render_map_overview_with_zones(
     ui: &mut egui::Ui,
     overview: &MapOverview,

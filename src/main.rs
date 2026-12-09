@@ -12,6 +12,7 @@ mod ps1_style;
 mod recent;
 mod render3d;
 mod style;
+mod zones;
 
 use std::path::PathBuf;
 

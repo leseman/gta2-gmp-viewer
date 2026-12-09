@@ -32,9 +32,15 @@ pub enum NativeMenuAction {
     RenderTiles,
     RenderTopDown,
     ToggleAnimations,
-    ToggleBusStopZones,
+    ToggleZone(u8),
     ShowMapInfo,
     Controls,
+}
+
+struct ZoneMenuItem {
+    id: MenuId,
+    zone_type: u8,
+    item: CheckMenuItem,
 }
 
 pub struct NativeMenu {
@@ -65,8 +71,7 @@ pub struct NativeMenu {
     render_top_down_item: CheckMenuItem,
     animations: MenuId,
     animations_item: CheckMenuItem,
-    bus_stop_zones: MenuId,
-    bus_stop_zones_item: CheckMenuItem,
+    zones: Vec<ZoneMenuItem>,
     show_map_info: MenuId,
     controls: MenuId,
 }
@@ -211,9 +216,15 @@ impl NativeMenu {
         let animations_item = CheckMenuItem::new("Animations (ANIM)", true, false, None);
         let animations_id = animations_item.id().clone();
 
-        let bus_stop_zones_item = CheckMenuItem::new("Bus stop zones", true, false, None);
-        let bus_stop_zones_id = bus_stop_zones_item.id().clone();
-        let zones_menu = Submenu::with_items("Zones", true, &[&bus_stop_zones_item])
+        let check_items = crate::zones::ZONE_TYPES
+            .iter()
+            .map(|zone_type| CheckMenuItem::new(zone_type.label, true, false, None))
+            .collect::<Vec<_>>();
+        let check_item_refs = check_items
+            .iter()
+            .map(|item| item as &dyn muda::IsMenuItem)
+            .collect::<Vec<_>>();
+        let zones_menu = Submenu::with_items("Zones", true, &check_item_refs)
             .map_err(|error| format!("could not create Zones menu: {error}"))?;
 
         let export_menu = Submenu::with_items("Export", true, &[&export_obj, &export_gltf])
@@ -308,8 +319,15 @@ impl NativeMenu {
             render_top_down_item,
             animations: animations_id,
             animations_item,
-            bus_stop_zones: bus_stop_zones_id,
-            bus_stop_zones_item,
+            zones: check_items
+                .into_iter()
+                .enumerate()
+                .map(|(index, item)| ZoneMenuItem {
+                    id: item.id().clone(),
+                    zone_type: crate::zones::ZONE_TYPES[index].id,
+                    item,
+                })
+                .collect(),
             show_map_info: show_map_info_id,
             controls: controls_id,
         })
@@ -350,8 +368,15 @@ impl NativeMenu {
         self.animations_item.set_checked(enabled);
     }
 
-    pub fn set_bus_stop_zones(&self, enabled: bool) {
-        self.bus_stop_zones_item.set_checked(enabled);
+    pub fn set_zones(&self, enabled: &[bool; crate::zones::ZONE_TYPE_COUNT]) {
+        for zone in &self.zones {
+            zone.item.set_checked(
+                enabled
+                    .get(usize::from(zone.zone_type))
+                    .copied()
+                    .unwrap_or(false),
+            );
+        }
     }
 
     pub fn set_render_mode(&self, mode: crate::render3d::RenderMode) {
@@ -407,8 +432,13 @@ impl NativeMenu {
                 NativeMenuAction::RenderTopDown
             } else if event.id == self.animations {
                 NativeMenuAction::ToggleAnimations
-            } else if event.id == self.bus_stop_zones {
-                NativeMenuAction::ToggleBusStopZones
+            } else if let Some(zone_type) = self
+                .zones
+                .iter()
+                .find(|zone| zone.id == event.id)
+                .map(|zone| zone.zone_type)
+            {
+                NativeMenuAction::ToggleZone(zone_type)
             } else if event.id == self.show_map_info {
                 NativeMenuAction::ShowMapInfo
             } else if event.id == self.controls {

@@ -19,7 +19,7 @@ use crate::mesh::{
 };
 use crate::overview::{build_map_overview, default_water_tiles, MapOverview};
 use crate::render3d::{
-    render_map_overview_with_zones,
+    render_map_overview, render_map_overview_with_zones,
     render_mesh_with_mode_and_selection_and_style_remapped_and_zones, OrbitCamera, RenderMode,
     ZoneOverlay,
 };
@@ -134,7 +134,7 @@ pub struct App {
     camera: OrbitCamera,
     render_mode: RenderMode,
     filter: MeshFilter,
-    zones_bus_stops: bool,
+    zones_enabled: [bool; crate::zones::ZONE_TYPE_COUNT],
     rendered_mesh: Mesh3D,
     rendered_mesh_dirty: bool,
     animations_enabled: bool,
@@ -168,7 +168,7 @@ impl App {
             camera: OrbitCamera::default(),
             render_mode: RenderMode::Wireframe,
             filter: MeshFilter::default(),
-            zones_bus_stops: false,
+            zones_enabled: [false; crate::zones::ZONE_TYPE_COUNT],
             rendered_mesh: Mesh3D::default(),
             rendered_mesh_dirty: false,
             animations_enabled: false,
@@ -676,21 +676,25 @@ impl App {
                 if self.overview_dirty {
                     self.rebuild_overview();
                 }
-                let zones = if self.zones_bus_stops {
+                let zones = if self.zones_enabled.iter().any(|enabled| *enabled) {
                     self.loaded
                         .as_ref()
-                        .map(|loaded| bus_stop_zone_overlays(&loaded.map))
+                        .map(|loaded| zone_overlays(&loaded.map, &self.zones_enabled))
                         .unwrap_or_default()
                 } else {
                     Vec::new()
                 };
                 if self.render_mode == RenderMode::TopDown {
-                    let (response, picked_cell) = render_map_overview_with_zones(
-                        ui,
-                        &self.overview,
-                        self.selected_cell,
-                        &zones,
-                    );
+                    let (response, picked_cell) = if zones.is_empty() {
+                        render_map_overview(ui, &self.overview, self.selected_cell)
+                    } else {
+                        render_map_overview_with_zones(
+                            ui,
+                            &self.overview,
+                            self.selected_cell,
+                            &zones,
+                        )
+                    };
                     if response.clicked() {
                         self.selected_cell = picked_cell;
                     }
@@ -795,13 +799,18 @@ pub(crate) fn recent_label(path: &Path, index: usize) -> String {
     format!("{}. {name}", index + 1)
 }
 
-fn bus_stop_zone_overlays(map: &GmpMap) -> Vec<ZoneOverlay> {
-    /// `gmp_zone_type` 7: bus stop (pavement).
-    const BUS_STOP_ZONE_TYPE: u8 = 7;
-
+fn zone_overlays(
+    map: &GmpMap,
+    enabled_zone_types: &[bool; crate::zones::ZONE_TYPE_COUNT],
+) -> Vec<ZoneOverlay> {
     map.zones
         .iter()
-        .filter(|zone| zone.zone_type == BUS_STOP_ZONE_TYPE)
+        .filter(|zone| {
+            enabled_zone_types
+                .get(usize::from(zone.zone_type))
+                .copied()
+                .unwrap_or(false)
+        })
         .map(|zone| ZoneOverlay {
             x: i32::from(zone.x),
             y: i32::from(zone.y),

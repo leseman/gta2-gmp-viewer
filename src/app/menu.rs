@@ -159,7 +159,14 @@ impl App {
                 }
                 ui.separator();
                 ui.menu_button("Zones", |ui| {
-                    ui.checkbox(&mut self.zones_bus_stops, "Bus stop zones");
+                    egui::ScrollArea::vertical()
+                        .max_height(420.0)
+                        .show(ui, |ui| {
+                            for zone_type in crate::zones::ZONE_TYPES {
+                                let id = usize::from(zone_type.id);
+                                ui.checkbox(&mut self.zones_enabled[id], zone_type.label);
+                            }
+                        });
                 });
             });
 
@@ -191,7 +198,7 @@ impl App {
         menu.set_recent(&self.recent_paths);
         menu.set_render_mode(self.render_mode);
         menu.set_animations(self.animations_enabled);
-        menu.set_bus_stop_zones(self.zones_bus_stops);
+        menu.set_zones(&self.zones_enabled);
         let actions = menu.drain_actions();
         for action in actions {
             match action {
@@ -245,8 +252,10 @@ impl App {
                     self.animations_enabled = !self.animations_enabled;
                     self.reset_animation_playback();
                 }
-                crate::native_menu::NativeMenuAction::ToggleBusStopZones => {
-                    self.zones_bus_stops = !self.zones_bus_stops;
+                crate::native_menu::NativeMenuAction::ToggleZone(zone_type) => {
+                    if let Some(enabled) = self.zones_enabled.get_mut(usize::from(zone_type)) {
+                        *enabled = !*enabled;
+                    }
                 }
                 crate::native_menu::NativeMenuAction::ShowMapInfo => self.show_map_info = true,
                 crate::native_menu::NativeMenuAction::MapDimensions => {

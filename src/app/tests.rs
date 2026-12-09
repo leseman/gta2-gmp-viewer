@@ -631,7 +631,7 @@ fn collect_shape_text(shape: &egui::Shape, output: &mut String) {
 }
 
 #[test]
-fn bus_stop_zones_are_extracted_without_other_zone_types() {
+fn zone_overlays_filter_by_enabled_zone_type() {
     let mut map = GmpMap {
         base: vec![[0; 256]; 256],
         columns: vec![None; 256 * 256],
@@ -669,12 +669,18 @@ fn bus_stop_zones_are_extracted_without_other_zone_types() {
         zone_infos: Vec::new(),
     };
 
-    let zones = bus_stop_zone_overlays(&map);
+    let mut enabled_zone_types = [false; crate::zones::ZONE_TYPE_COUNT];
+    enabled_zone_types[7] = true;
+    let zones = zone_overlays(&map, &enabled_zone_types);
     assert_eq!(zones.len(), 1);
     assert_eq!(zones[0].name, "busstop1");
     assert_eq!((zones[0].x, zones[0].y), (10, 20));
     assert_eq!((zones[0].width, zones[0].height), (1, 1));
 
     map.zones[0].name = "renamed".to_string();
-    assert_eq!(bus_stop_zone_overlays(&map)[0].name, "renamed");
+    assert_eq!(zone_overlays(&map, &enabled_zone_types)[0].name, "renamed");
+
+    enabled_zone_types[6] = true;
+    let zones = zone_overlays(&map, &enabled_zone_types);
+    assert_eq!(zones.len(), 2);
 }

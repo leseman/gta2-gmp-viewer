@@ -18,7 +18,7 @@ Menu bar:
   **Map dimensions** opens the inclusive x/y region and z-layer filter sliders
 - **View:** Zoom in, Zoom out, Fit, Reset,
   **Render → Wireframe / Solid shaded / Tiles / Top-down map**,
-  **Animations (ANIM)** checkbox, **Zones → Bus stop zones** checkbox
+  **Animations (ANIM)** checkbox, **Zones** checkboxes
 - **Map:** **Show map info**, including rendered-mesh triangle/vertex/edge counts,
   cells, emitted cells, and unresolved cells
 
@@ -72,11 +72,15 @@ an animation’s base tile switches together to the current frame. `repeat`,
 `frame_rate`, and frame lists are honored. Animations only run in Tiles mode;
 unchecking restores each base/default tile. Other render modes are unaffected.
 
-**Zones:** **View → Zones → Bus stop zones** draws GTA2 `gmp_zone_type` 7
-(bus-stop pavement) rectangles in purple, with their zone names. Bus-stop zones
-are supported in both 3D and Top-down rendering; unchecking hides them. Other
-zone types are currently unrendered. Zone rectangles remain visible independent
-of map **dimensions** filters.
+**Zones:** **View → Zones** lists every valid GTA2 `gmp_zone_type` (0–20),
+including General purpose, Navigation, Traffic light, Arrow blocker, railway
+zones, Bus stop, General trigger, Information, Gang, Local navigation, Restart,
+Arrest restart, and unused/reserved values. Checking a type draws its rectangles
+in purple with zone names in both 3D and Top-down rendering; unchecking hides
+that type. Unused types render only if such a zone is present. Currently the
+visualization is rectangle rendering only—type-specific gameplay/rendering
+behavior is not added. Zone rectangles remain visible independent of map
+**dimensions** filters.
 
 **Top-down map:** **Render → Top-down map** draws a north-up world map. Every
 non-air column shows its highest non-air block within the active **Map

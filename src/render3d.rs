@@ -17,7 +17,7 @@ mod picking;
 mod solid;
 mod tiles;
 
-pub(crate) use map_view::render_map_overview_with_zones;
+pub(crate) use map_view::{render_map_overview, render_map_overview_with_zones};
 use math::{cross, dot, normalize, sub};
 use overlay::{draw_edge, render_axes, render_bounding_box, render_grid, render_zones};
 pub(crate) use picking::pick_cell;
