@@ -129,3 +129,57 @@ pub(super) fn draw_edge(
         painter.line_segment([a.screen, b.screen], stroke);
     }
 }
+
+/// Purple rectangular zones, painted over the map. Coordinates are world tiles;
+/// `x + width` and `y + height` are exclusive bounds.
+pub(super) fn render_zones(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    camera: &OrbitCamera,
+    zones: &[super::ZoneOverlay],
+) {
+    const ZONE_PURPLE_RGB: [u8; 3] = [175, 105, 215];
+
+    let [red, green, blue] = ZONE_PURPLE_RGB;
+    let fill = egui::Color32::from_rgba_unmultiplied(red, green, blue, 45);
+    let stroke_colour = egui::Color32::from_rgba_unmultiplied(red, green, blue, 235);
+    let stroke = egui::Stroke::new(1.5, stroke_colour);
+
+    for zone in zones {
+        let x0 = zone.x as f32;
+        let y0 = zone.y as f32;
+        let x1 = x0 + zone.width.max(0) as f32;
+        let y1 = y0 + zone.height.max(0) as f32;
+        let corners = [[x0, y0, 0.0], [x1, y0, 0.0], [x1, y1, 0.0], [x0, y1, 0.0]];
+
+        if let (Some(a), Some(b), Some(c), Some(d)) = (
+            project_point(corners[0], camera, rect),
+            project_point(corners[1], camera, rect),
+            project_point(corners[2], camera, rect),
+            project_point(corners[3], camera, rect),
+        ) {
+            painter.add(egui::Shape::convex_polygon(
+                vec![a.screen, b.screen, c.screen, d.screen],
+                fill,
+                egui::Stroke::NONE,
+            ));
+        }
+
+        for (a, b) in [(0, 1), (1, 2), (2, 3), (3, 0)] {
+            draw_edge(painter, rect, camera, [corners[a], corners[b]], stroke);
+        }
+
+        if !zone.name.is_empty() {
+            let center = [(x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.0];
+            if let Some(projected) = project_point(center, camera, rect) {
+                painter.text(
+                    projected.screen,
+                    egui::Align2::CENTER_CENTER,
+                    &zone.name,
+                    egui::FontId::proportional(11.0),
+                    stroke_colour,
+                );
+            }
+        }
+    }
+}

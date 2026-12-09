@@ -17,9 +17,9 @@ mod picking;
 mod solid;
 mod tiles;
 
-pub(crate) use map_view::render_map_overview;
+pub(crate) use map_view::render_map_overview_with_zones;
 use math::{cross, dot, normalize, sub};
-use overlay::{draw_edge, render_axes, render_bounding_box, render_grid};
+use overlay::{draw_edge, render_axes, render_bounding_box, render_grid, render_zones};
 pub(crate) use picking::pick_cell;
 use picking::render_selection_highlight;
 #[cfg(test)]
@@ -186,6 +186,16 @@ pub fn project_point(
     })
 }
 
+/// A rectangular zone shown in purple on the map.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoneOverlay {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub name: String,
+}
+
 /// Render a cached mesh. Returns the viewport response.
 #[cfg(test)]
 pub fn render_mesh(ui: &mut egui::Ui, mesh: &Mesh3D, camera: &mut OrbitCamera) -> egui::Response {
@@ -248,6 +258,29 @@ pub fn render_mesh_with_mode_and_selection_and_style_remapped(
     selected_cell: Option<[i32; 3]>,
     style_texture: Option<egui::TextureId>,
     tile_remap: Option<&dyn Fn(u16) -> u16>,
+) -> (egui::Response, Option<[i32; 3]>) {
+    render_mesh_with_mode_and_selection_and_style_remapped_and_zones(
+        ui,
+        mesh,
+        camera,
+        render_mode,
+        selected_cell,
+        style_texture,
+        tile_remap,
+        &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_mesh_with_mode_and_selection_and_style_remapped_and_zones(
+    ui: &mut egui::Ui,
+    mesh: &Mesh3D,
+    camera: &mut OrbitCamera,
+    render_mode: RenderMode,
+    selected_cell: Option<[i32; 3]>,
+    style_texture: Option<egui::TextureId>,
+    tile_remap: Option<&dyn Fn(u16) -> u16>,
+    zones: &[ZoneOverlay],
 ) -> (egui::Response, Option<[i32; 3]>) {
     let available = ui.available_size();
     let size = egui::vec2(available.x.max(320.0), available.y.max(240.0));
@@ -390,6 +423,7 @@ pub fn render_mesh_with_mode_and_selection_and_style_remapped(
         // Top-down maps are rendered by `render_map_overview`, not the 3D pipeline.
         RenderMode::TopDown => {}
     }
+    render_zones(&painter, rect, camera, zones);
     if let Some(cell) = selected_cell {
         render_selection_highlight(&painter, rect, camera, cell);
     }

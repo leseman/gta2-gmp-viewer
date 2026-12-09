@@ -629,3 +629,52 @@ fn collect_shape_text(shape: &egui::Shape, output: &mut String) {
         _ => {}
     }
 }
+
+#[test]
+fn bus_stop_zones_are_extracted_without_other_zone_types() {
+    let mut map = GmpMap {
+        base: vec![[0; 256]; 256],
+        columns: vec![None; 256 * 256],
+        blocks: vec![gta2_rs::map::BlockInfo {
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: 0,
+            lid: 0,
+            arrows: 0,
+            slope_type: 0,
+        }],
+        lights: Vec::new(),
+        tile_animations: Vec::new(),
+        map_objects: Vec::new(),
+        zones: vec![
+            gta2_rs::map::GmpZone {
+                zone_type: 7,
+                x: 10,
+                y: 20,
+                w: 1,
+                h: 1,
+                name: "busstop1".to_string(),
+            },
+            gta2_rs::map::GmpZone {
+                zone_type: 6,
+                x: 30,
+                y: 40,
+                w: 2,
+                h: 3,
+                name: "railway".to_string(),
+            },
+        ],
+        zone_info_indices: Vec::new(),
+        zone_infos: Vec::new(),
+    };
+
+    let zones = bus_stop_zone_overlays(&map);
+    assert_eq!(zones.len(), 1);
+    assert_eq!(zones[0].name, "busstop1");
+    assert_eq!((zones[0].x, zones[0].y), (10, 20));
+    assert_eq!((zones[0].width, zones[0].height), (1, 1));
+
+    map.zones[0].name = "renamed".to_string();
+    assert_eq!(bus_stop_zone_overlays(&map)[0].name, "renamed");
+}

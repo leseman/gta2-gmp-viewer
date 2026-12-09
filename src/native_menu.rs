@@ -32,6 +32,7 @@ pub enum NativeMenuAction {
     RenderTiles,
     RenderTopDown,
     ToggleAnimations,
+    ToggleBusStopZones,
     ShowMapInfo,
     Controls,
 }
@@ -64,6 +65,8 @@ pub struct NativeMenu {
     render_top_down_item: CheckMenuItem,
     animations: MenuId,
     animations_item: CheckMenuItem,
+    bus_stop_zones: MenuId,
+    bus_stop_zones_item: CheckMenuItem,
     show_map_info: MenuId,
     controls: MenuId,
 }
@@ -208,6 +211,11 @@ impl NativeMenu {
         let animations_item = CheckMenuItem::new("Animations (ANIM)", true, false, None);
         let animations_id = animations_item.id().clone();
 
+        let bus_stop_zones_item = CheckMenuItem::new("Bus stop zones", true, false, None);
+        let bus_stop_zones_id = bus_stop_zones_item.id().clone();
+        let zones_menu = Submenu::with_items("Zones", true, &[&bus_stop_zones_item])
+            .map_err(|error| format!("could not create Zones menu: {error}"))?;
+
         let export_menu = Submenu::with_items("Export", true, &[&export_obj, &export_gltf])
             .map_err(|error| format!("could not create Export menu: {error}"))?;
 
@@ -255,6 +263,8 @@ impl NativeMenu {
                 &render_menu,
                 &PredefinedMenuItem::separator(),
                 &animations_item,
+                &PredefinedMenuItem::separator(),
+                &zones_menu,
             ],
         )
         .map_err(|error| format!("could not create View menu: {error}"))?;
@@ -298,6 +308,8 @@ impl NativeMenu {
             render_top_down_item,
             animations: animations_id,
             animations_item,
+            bus_stop_zones: bus_stop_zones_id,
+            bus_stop_zones_item,
             show_map_info: show_map_info_id,
             controls: controls_id,
         })
@@ -336,6 +348,10 @@ impl NativeMenu {
 
     pub fn set_animations(&self, enabled: bool) {
         self.animations_item.set_checked(enabled);
+    }
+
+    pub fn set_bus_stop_zones(&self, enabled: bool) {
+        self.bus_stop_zones_item.set_checked(enabled);
     }
 
     pub fn set_render_mode(&self, mode: crate::render3d::RenderMode) {
@@ -391,6 +407,8 @@ impl NativeMenu {
                 NativeMenuAction::RenderTopDown
             } else if event.id == self.animations {
                 NativeMenuAction::ToggleAnimations
+            } else if event.id == self.bus_stop_zones {
+                NativeMenuAction::ToggleBusStopZones
             } else if event.id == self.show_map_info {
                 NativeMenuAction::ShowMapInfo
             } else if event.id == self.controls {

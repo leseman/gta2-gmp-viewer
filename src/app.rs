@@ -19,8 +19,9 @@ use crate::mesh::{
 };
 use crate::overview::{build_map_overview, default_water_tiles, MapOverview};
 use crate::render3d::{
-    render_map_overview, render_mesh_with_mode_and_selection_and_style_remapped, OrbitCamera,
-    RenderMode,
+    render_map_overview_with_zones,
+    render_mesh_with_mode_and_selection_and_style_remapped_and_zones, OrbitCamera, RenderMode,
+    ZoneOverlay,
 };
 use eframe::egui;
 use gta2_rs::map::{face_flat, GmpMap};
@@ -133,6 +134,7 @@ pub struct App {
     camera: OrbitCamera,
     render_mode: RenderMode,
     filter: MeshFilter,
+    zones_bus_stops: bool,
     rendered_mesh: Mesh3D,
     rendered_mesh_dirty: bool,
     animations_enabled: bool,
@@ -166,6 +168,7 @@ impl App {
             camera: OrbitCamera::default(),
             render_mode: RenderMode::Wireframe,
             filter: MeshFilter::default(),
+            zones_bus_stops: false,
             rendered_mesh: Mesh3D::default(),
             rendered_mesh_dirty: false,
             animations_enabled: false,
@@ -673,9 +676,21 @@ impl App {
                 if self.overview_dirty {
                     self.rebuild_overview();
                 }
+                let zones = if self.zones_bus_stops {
+                    self.loaded
+                        .as_ref()
+                        .map(|loaded| bus_stop_zone_overlays(&loaded.map))
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
                 if self.render_mode == RenderMode::TopDown {
-                    let (response, picked_cell) =
-                        render_map_overview(ui, &self.overview, self.selected_cell);
+                    let (response, picked_cell) = render_map_overview_with_zones(
+                        ui,
+                        &self.overview,
+                        self.selected_cell,
+                        &zones,
+                    );
                     if response.clicked() {
                         self.selected_cell = picked_cell;
                     }
@@ -694,7 +709,7 @@ impl App {
                         None
                     };
                     let (response, picked_cell) =
-                        render_mesh_with_mode_and_selection_and_style_remapped(
+                        render_mesh_with_mode_and_selection_and_style_remapped_and_zones(
                             ui,
                             &self.rendered_mesh,
                             &mut self.camera,
@@ -702,6 +717,7 @@ impl App {
                             self.selected_cell,
                             style_texture,
                             tile_remap,
+                            &zones,
                         );
                     if response.clicked() {
                         self.selected_cell = picked_cell;
@@ -777,6 +793,23 @@ pub(crate) fn recent_label(path: &Path, index: usize) -> String {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string());
     format!("{}. {name}", index + 1)
+}
+
+fn bus_stop_zone_overlays(map: &GmpMap) -> Vec<ZoneOverlay> {
+    /// `gmp_zone_type` 7: bus stop (pavement).
+    const BUS_STOP_ZONE_TYPE: u8 = 7;
+
+    map.zones
+        .iter()
+        .filter(|zone| zone.zone_type == BUS_STOP_ZONE_TYPE)
+        .map(|zone| ZoneOverlay {
+            x: i32::from(zone.x),
+            y: i32::from(zone.y),
+            width: i32::from(zone.w),
+            height: i32::from(zone.h),
+            name: zone.name.clone(),
+        })
+        .collect()
 }
 
 fn map_has_flat_faces(map: &GmpMap) -> bool {

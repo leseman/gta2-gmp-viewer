@@ -19,10 +19,11 @@ pub(super) fn surface_color(surface: MapSurface) -> egui::Color32 {
 
 /// Draw a north-up, top-down map of the block surfaces. Returns the clicked
 /// source cell, if any.
-pub(crate) fn render_map_overview(
+pub(crate) fn render_map_overview_with_zones(
     ui: &mut egui::Ui,
     overview: &MapOverview,
     selected_cell: Option<[i32; 3]>,
+    zones: &[ZoneOverlay],
 ) -> (egui::Response, Option<[i32; 3]>) {
     let available = ui.available_size();
     let size = egui::vec2(available.x.max(320.0), available.y.max(240.0));
@@ -90,6 +91,41 @@ pub(crate) fn render_map_overview(
         egui::Stroke::new(1.0, egui::Color32::from_rgb(70, 78, 92)),
         egui::StrokeKind::Outside,
     );
+
+    const ZONE_PURPLE: egui::Color32 = egui::Color32::from_rgb(175, 105, 215);
+    let zone_fill = egui::Color32::from_rgba_unmultiplied(175, 105, 215, 55);
+    for zone in zones {
+        let zone_rect = egui::Rect::from_min_size(
+            map_rect.min
+                + egui::vec2(
+                    (zone.x - min_x) as f32 * cell_size,
+                    (zone.y - min_y) as f32 * cell_size,
+                ),
+            egui::vec2(
+                zone.width.max(0) as f32 * cell_size,
+                zone.height.max(0) as f32 * cell_size,
+            ),
+        );
+        let clipped = zone_rect.intersect(map_rect);
+        if !clipped.is_negative() {
+            painter.rect_filled(clipped, 0.0, zone_fill);
+            painter.rect_stroke(
+                zone_rect,
+                0.0,
+                egui::Stroke::new(1.5, ZONE_PURPLE),
+                egui::StrokeKind::Inside,
+            );
+            if !zone.name.is_empty() {
+                painter.text(
+                    zone_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    &zone.name,
+                    egui::FontId::proportional(10.0),
+                    ZONE_PURPLE,
+                );
+            }
+        }
+    }
 
     if let Some([x, y, _]) = selected_cell {
         if (min_x..=max_x).contains(&x) && (min_y..=max_y).contains(&y) {
@@ -166,7 +202,7 @@ mod tests {
         };
         let ctx = egui::Context::default();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            render_map_overview(ui, &overview, Some([1, 0, 0]));
+            render_map_overview_with_zones(ui, &overview, Some([1, 0, 0]), &[]);
         });
         output.textures_delta.clear();
         assert!(!output.shapes.is_empty());
@@ -176,7 +212,7 @@ mod tests {
     fn renders_empty_overview() {
         let ctx = egui::Context::default();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            render_map_overview(ui, &MapOverview::default(), None);
+            render_map_overview_with_zones(ui, &MapOverview::default(), None, &[]);
         });
         output.textures_delta.clear();
         assert!(!output.shapes.is_empty());

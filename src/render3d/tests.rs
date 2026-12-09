@@ -515,3 +515,35 @@ fn tile_remap_changes_atlas_tile_without_mutating_source_mesh() {
     assert!((actual.y - expected.y).abs() < 1e-6);
     assert_eq!(mesh.triangle_tile_ids, original_tile_ids);
 }
+
+#[test]
+fn zones_render_purple_rectangles_and_names() {
+    let ctx = egui::Context::default();
+    let zones = [ZoneOverlay {
+        x: 2,
+        y: 3,
+        width: 1,
+        height: 1,
+        name: "busstop1".to_string(),
+    }];
+    let mut camera = camera();
+    camera.target = [2.5, 3.5, 0.0];
+    camera.distance = 4.0;
+    camera.pitch = 1.4;
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320.0, 240.0));
+        render_zones(&ui.painter_at(rect), rect, &camera, &zones);
+    });
+    output.textures_delta.clear();
+
+    let purple_fill = egui::Color32::from_rgba_unmultiplied(175, 105, 215, 45);
+    let has_purple_fill = output.shapes.iter().any(|clipped| match &clipped.shape {
+        egui::Shape::Path(path) => path.fill == purple_fill,
+        _ => false,
+    });
+    assert!(has_purple_fill, "purple zone fill");
+    assert!(output.shapes.iter().any(|clipped| match &clipped.shape {
+        egui::Shape::Text(text) => text.galley.text() == "busstop1",
+        _ => false,
+    }));
+}

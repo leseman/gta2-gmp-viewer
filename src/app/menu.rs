@@ -157,6 +157,10 @@ impl App {
                 {
                     self.reset_animation_playback();
                 }
+                ui.separator();
+                ui.menu_button("Zones", |ui| {
+                    ui.checkbox(&mut self.zones_bus_stops, "Bus stop zones");
+                });
             });
 
             ui.menu_button("Map", |ui| {
@@ -187,6 +191,7 @@ impl App {
         menu.set_recent(&self.recent_paths);
         menu.set_render_mode(self.render_mode);
         menu.set_animations(self.animations_enabled);
+        menu.set_bus_stop_zones(self.zones_bus_stops);
         let actions = menu.drain_actions();
         for action in actions {
             match action {
@@ -239,6 +244,9 @@ impl App {
                 crate::native_menu::NativeMenuAction::ToggleAnimations => {
                     self.animations_enabled = !self.animations_enabled;
                     self.reset_animation_playback();
+                }
+                crate::native_menu::NativeMenuAction::ToggleBusStopZones => {
+                    self.zones_bus_stops = !self.zones_bus_stops;
                 }
                 crate::native_menu::NativeMenuAction::ShowMapInfo => self.show_map_info = true,
                 crate::native_menu::NativeMenuAction::MapDimensions => {
