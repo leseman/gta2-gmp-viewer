@@ -8,6 +8,7 @@ mod mesh_export;
 mod native_menu;
 mod overview;
 mod ps1;
+mod ps1_style;
 mod recent;
 mod render3d;
 mod style;

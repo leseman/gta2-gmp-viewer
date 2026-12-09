@@ -188,16 +188,38 @@ pub(crate) fn build_style_atlas(
     {
         let destination_x = (tile_id % ATLAS_COLS) * TILE_PX;
         let destination_y = (tile_id / ATLAS_COLS) * TILE_PX;
-        let width = usize::from(tile.width).min(TILE_PX);
-        let height = usize::from(tile.height).min(TILE_PX);
         let source_width = usize::from(tile.width);
-        for y in 0..height {
-            let source = y * source_width * 4;
-            let destination = ((destination_y + y) * ATLAS_WIDTH + destination_x) * 4;
-            let copy_len = width * 4;
-            if source + copy_len <= tile.pixels.len() {
-                rgba[destination..destination + copy_len]
-                    .copy_from_slice(&tile.pixels[source..source + copy_len]);
+        let source_height = usize::from(tile.height);
+        if source_width == 0 || source_height == 0 {
+            continue;
+        }
+
+        if source_width == TILE_PX && source_height == TILE_PX {
+            for y in 0..TILE_PX {
+                let source = y * source_width * 4;
+                let destination = ((destination_y + y) * ATLAS_WIDTH + destination_x) * 4;
+                let copy_len = TILE_PX * 4;
+                if source + copy_len <= tile.pixels.len() {
+                    rgba[destination..destination + copy_len]
+                        .copy_from_slice(&tile.pixels[source..source + copy_len]);
+                }
+            }
+        } else {
+            // PlayStation tiles are 32×32. Scale any other tile size to the
+            // renderer's 64×64 atlas cells with nearest-neighbor filtering.
+            for output_y in 0..TILE_PX {
+                let source_y = output_y * source_height / TILE_PX;
+                for output_x in 0..TILE_PX {
+                    let source_x = output_x * source_width / TILE_PX;
+                    let source = (source_y * source_width + source_x) * 4;
+                    if source + 4 > tile.pixels.len() {
+                        continue;
+                    }
+                    let destination =
+                        ((destination_y + output_y) * ATLAS_WIDTH + destination_x + output_x) * 4;
+                    rgba[destination..destination + 4]
+                        .copy_from_slice(&tile.pixels[source..source + 4]);
+                }
             }
         }
     }

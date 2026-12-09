@@ -55,15 +55,16 @@ slope handling, and shared map geometry. PC `CMAP`, PC `DMAP`, `GBMP`, and PS1
 `CMAP` inputs are read-only. Verified against retail PS1 `BIL`, `STE`, `WIL`,
 and bonus maps; native PS1 `BIL` mesh output equals independent conversion.
 
-**Style tiles:** **Open Style…** loads a PC `GBST` `.STY` / `.sty` style.
-When no explicit style is loaded, a case-insensitive sibling style named after
+**Style tiles:** **Open Style…** loads PC `GBST` and PlayStation 1 `.STY` / `.sty`
+styles. PlayStation 32×32 tiles are nearest-neighbor scaled to the 64×64 atlas;
+both formats' `SPEC` water groups are read. When no explicit style is loaded, a case-insensitive sibling style named after
 the map is used automatically (for example `STE.GMP` → `STE.STY`, `wil.gmp` →
 `wil.sty`). **Render → Tiles** renders accurate per-face tile ids, GTA2
 flip/rotation flags, slope UVs, diagonal UVs, partial-block cropping, and
 near-plane UV interpolation into a 992-tile atlas. Current rendering applies
 face shading; it does not yet apply GTA2 original lighting, `ANIM` frame
-remapping, `PSXM` conversion, or PlayStation-style tile conversion. If no style
-is loaded, Tiles temporarily uses Solid shaded and shows a prompt.
+remapping, or `PSXM` conversion. If no style is loaded, Tiles temporarily uses
+Solid shaded and shows a prompt.
 
 **Top-down map:** **Render → Top-down map** draws a north-up world map. Every
 non-air column shows its highest non-air block within the active **Map

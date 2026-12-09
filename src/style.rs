@@ -16,12 +16,24 @@ impl LoadedStyle {
     pub fn load(path: &Path) -> Result<Self, String> {
         let data = std::fs::read(path)
             .map_err(|error| format!("could not read style {}: {error}", path.display()))?;
-        let sty = StyFile::parse(&data)
-            .map_err(|error| format!("could not parse style {}: {error}", path.display()))?;
-        let palette_data = sty.extract_palette_data();
-        let tiles = sty
-            .parse_tiles(&palette_data)
-            .map_err(|error| format!("could not decode tiles in {}: {error}", path.display()))?;
+
+        let (tiles, water_tiles) = if data.len() >= 4 && &data[0..4] == b"GBST" {
+            let sty = StyFile::parse(&data)
+                .map_err(|error| format!("could not parse style {}: {error}", path.display()))?;
+            let palette_data = sty.extract_palette_data();
+            let tiles = sty.parse_tiles(&palette_data).map_err(|error| {
+                format!("could not decode tiles in {}: {error}", path.display())
+            })?;
+            let water_tiles = (0..gta2_rs::sty::TILE_COUNT as u16)
+                .filter(|&tile| sty.tile_groups.is_water(tile))
+                .collect();
+            (tiles, water_tiles)
+        } else {
+            let ps1 = crate::ps1_style::decode(&data)
+                .map_err(|error| format!("could not parse style {}: {error}", path.display()))?;
+            (ps1.tiles, ps1.water_tiles)
+        };
+
         if tiles.is_empty() {
             return Err(format!("style {} has no tiles", path.display()));
         }
@@ -29,9 +41,6 @@ impl LoadedStyle {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.display().to_string());
-        let water_tiles = (0..gta2_rs::sty::TILE_COUNT as u16)
-            .filter(|&tile| sty.tile_groups.is_water(tile))
-            .collect();
         Ok(Self {
             path: path.to_path_buf(),
             name,
