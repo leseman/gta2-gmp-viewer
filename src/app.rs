@@ -19,7 +19,8 @@ use crate::mesh::{
 };
 use crate::overview::{build_map_overview, default_water_tiles, MapOverview};
 use crate::render3d::{
-    render_map_overview, render_mesh_with_mode_and_selection_and_style, OrbitCamera, RenderMode,
+    render_map_overview, render_mesh_with_mode_and_selection_and_style_remapped, OrbitCamera,
+    RenderMode,
 };
 use eframe::egui;
 use gta2_rs::map::{face_flat, GmpMap};
@@ -134,6 +135,10 @@ pub struct App {
     filter: MeshFilter,
     rendered_mesh: Mesh3D,
     rendered_mesh_dirty: bool,
+    animations_enabled: bool,
+    animation_tiles: gta2_rs::tile_anim::TileAnimations,
+    animation_accumulator: f32,
+    last_animation_time: Option<f64>,
     overview: MapOverview,
     overview_dirty: bool,
     style: Option<crate::style::LoadedStyle>,
@@ -163,6 +168,10 @@ impl App {
             filter: MeshFilter::default(),
             rendered_mesh: Mesh3D::default(),
             rendered_mesh_dirty: false,
+            animations_enabled: false,
+            animation_tiles: gta2_rs::tile_anim::TileAnimations::default(),
+            animation_accumulator: 0.0,
+            last_animation_time: None,
             overview: MapOverview::default(),
             overview_dirty: false,
             style: None,
@@ -211,6 +220,7 @@ impl App {
                 self.camera.fit(mesh_bounds);
                 self.rebuild_rendered_mesh();
                 self.overview_dirty = true;
+                self.reset_animation_playback();
                 self.remember_recent(path.clone());
                 if self.style.is_none() {
                     self.try_load_matching_style(&path);
@@ -413,6 +423,9 @@ impl App {
         self.loaded_path = None;
         self.rendered_mesh = Mesh3D::default();
         self.rendered_mesh_dirty = false;
+        self.animation_tiles = gta2_rs::tile_anim::TileAnimations::default();
+        self.animation_accumulator = 0.0;
+        self.last_animation_time = None;
         self.overview = MapOverview::default();
         self.overview_dirty = false;
         self.error = None;
@@ -533,6 +546,47 @@ impl App {
         self.overview = overview;
     }
 
+    fn reset_animation_playback(&mut self) {
+        self.animation_tiles = match &self.loaded {
+            Some(loaded) => gta2_rs::tile_anim::TileAnimations::new(&loaded.map.tile_animations),
+            None => gta2_rs::tile_anim::TileAnimations::default(),
+        };
+        self.animation_accumulator = 0.0;
+        self.last_animation_time = None;
+    }
+
+    fn animations_active(&self) -> bool {
+        self.animations_enabled
+            && self.render_mode == RenderMode::Tiles
+            && self.style.is_some()
+            && !self.animation_tiles.is_empty()
+    }
+
+    fn advance_animation(&mut self, ctx: &egui::Context) {
+        const TICK_SECONDS: f32 = 1.0 / 30.0;
+
+        if !self.animations_active() {
+            self.animation_accumulator = 0.0;
+            self.last_animation_time = None;
+            return;
+        }
+
+        let now = ctx.input(|input| input.time);
+        let elapsed = self
+            .last_animation_time
+            .map(|last| (now - last).max(0.0) as f32)
+            .unwrap_or(0.0);
+        self.last_animation_time = Some(now);
+        self.animation_accumulator += elapsed.clamp(0.0, 0.25);
+
+        while self.animation_accumulator >= TICK_SECONDS {
+            self.animation_tiles.update();
+            self.animation_accumulator -= TICK_SECONDS;
+        }
+
+        ctx.request_repaint_after(std::time::Duration::from_secs_f32(TICK_SECONDS));
+    }
+
     fn viewport_title(&self) -> String {
         let map_name = if let Some(loaded) = &self.loaded {
             file_name(&loaded.path)
@@ -631,14 +685,24 @@ impl App {
                         self.rebuild_rendered_mesh();
                     }
                     let style_texture = self.ensure_style_texture(ui.ctx());
-                    let (response, picked_cell) = render_mesh_with_mode_and_selection_and_style(
-                        ui,
-                        &self.rendered_mesh,
-                        &mut self.camera,
-                        self.render_mode,
-                        self.selected_cell,
-                        style_texture,
-                    );
+                    let animations_active = self.animations_active();
+                    let animation_tiles = &self.animation_tiles;
+                    let animation_remap = |tile_id: u16| animation_tiles.remap(tile_id);
+                    let tile_remap: Option<&dyn Fn(u16) -> u16> = if animations_active {
+                        Some(&animation_remap)
+                    } else {
+                        None
+                    };
+                    let (response, picked_cell) =
+                        render_mesh_with_mode_and_selection_and_style_remapped(
+                            ui,
+                            &self.rendered_mesh,
+                            &mut self.camera,
+                            self.render_mode,
+                            self.selected_cell,
+                            style_texture,
+                            tile_remap,
+                        );
                     if response.clicked() {
                         self.selected_cell = picked_cell;
                     }
@@ -669,6 +733,8 @@ impl eframe::App for App {
         if let Some(path) = dropped {
             self.load_path(path);
         }
+
+        self.advance_animation(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

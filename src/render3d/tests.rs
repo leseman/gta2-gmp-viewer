@@ -470,3 +470,48 @@ fn pick_cell_returns_rendered_source_cell_or_none() {
     assert_eq!(pick_cell(&mesh, &camera, rect, egui::pos2(1.0, 1.0)), None);
     assert_eq!(pick_cell(&Mesh3D::default(), &camera, rect, screen), None);
 }
+
+#[test]
+fn tile_remap_changes_atlas_tile_without_mutating_source_mesh() {
+    let ctx = egui::Context::default();
+    let mut mesh = Mesh3D::default();
+    mesh.push_tri_rendered_in_cell(
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        FaceKind::Lid,
+        [0, 0, 0],
+        1,
+        [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+    );
+    let original_tile_ids = mesh.triangle_tile_ids.clone();
+    let mut camera = camera();
+    camera.pitch = 1.4;
+    camera.distance = 3.0;
+    let remap = |tile_id: u16| if tile_id == 1 { 2 } else { tile_id };
+
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320.0, 240.0));
+        render_tiles_mesh_with_remap(
+            &ui.painter_at(rect),
+            rect,
+            &mesh,
+            &camera,
+            egui::TextureId::default(),
+            Some(&remap),
+        );
+    });
+    output.textures_delta.clear();
+
+    let rendered_mesh = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Mesh(mesh) => Some(mesh),
+            _ => None,
+        })
+        .expect("remapped tile mesh");
+    let actual = rendered_mesh.vertices[0].uv;
+    let expected = atlas_uv(2, 0.0, 0.0);
+    assert!((actual.x - expected.x).abs() < 1e-6);
+    assert!((actual.y - expected.y).abs() < 1e-6);
+    assert_eq!(mesh.triangle_tile_ids, original_tile_ids);
+}

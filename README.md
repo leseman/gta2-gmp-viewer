@@ -17,7 +17,8 @@ Menu bar:
 - **Edit:** **Go to** a cell by X/Y/Z position; the selected cell is framed in view;
   **Map dimensions** opens the inclusive x/y region and z-layer filter sliders
 - **View:** Zoom in, Zoom out, Fit, Reset,
-  **Render → Wireframe / Solid shaded / Tiles / Top-down map**
+  **Render → Wireframe / Solid shaded / Tiles / Top-down map**,
+  **Animations (ANIM)** checkbox
 - **Map:** **Show map info**, including rendered-mesh triangle/vertex/edge counts,
   cells, emitted cells, and unresolved cells
 
@@ -62,9 +63,14 @@ the map is used automatically (for example `STE.GMP` → `STE.STY`, `wil.gmp` �
 `wil.sty`). **Render → Tiles** renders accurate per-face tile ids, GTA2
 flip/rotation flags, slope UVs, diagonal UVs, partial-block cropping, and
 near-plane UV interpolation into a 992-tile atlas. Current rendering applies
-face shading; it does not yet apply GTA2 original lighting, `ANIM` frame
-remapping, or `PSXM` conversion. If no style is loaded, Tiles temporarily uses
-Solid shaded and shows a prompt.
+face shading; it does not yet apply GTA2 original lighting or `PSXM` conversion.
+If no style is loaded, Tiles temporarily uses Solid shaded and shows a prompt.
+
+**Animations (ANIM):** with **Render → Tiles**, checking **View → Animations
+(ANIM)** plays `ANIM` tile remapping at GTA2’s 30 Hz logic rate. Every use of
+an animation’s base tile switches together to the current frame. `repeat`,
+`frame_rate`, and frame lists are honored. Animations only run in Tiles mode;
+unchecking restores each base/default tile. Other render modes are unaffected.
 
 **Top-down map:** **Render → Top-down map** draws a north-up world map. Every
 non-air column shows its highest non-air block within the active **Map

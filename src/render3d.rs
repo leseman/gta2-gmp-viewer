@@ -25,7 +25,7 @@ use picking::render_selection_highlight;
 #[cfg(test)]
 use picking::selection_edges;
 use solid::render_solid_mesh;
-use tiles::render_tiles_mesh;
+use tiles::render_tiles_mesh_with_remap;
 pub(crate) use tiles::{atlas_uv, build_style_atlas};
 #[cfg(test)]
 use tiles::{clip_polygon_near_with_uv, TileViewVertex};
@@ -229,6 +229,26 @@ pub fn render_mesh_with_mode_and_selection_and_style(
     selected_cell: Option<[i32; 3]>,
     style_texture: Option<egui::TextureId>,
 ) -> (egui::Response, Option<[i32; 3]>) {
+    render_mesh_with_mode_and_selection_and_style_remapped(
+        ui,
+        mesh,
+        camera,
+        render_mode,
+        selected_cell,
+        style_texture,
+        None,
+    )
+}
+
+pub fn render_mesh_with_mode_and_selection_and_style_remapped(
+    ui: &mut egui::Ui,
+    mesh: &Mesh3D,
+    camera: &mut OrbitCamera,
+    render_mode: RenderMode,
+    selected_cell: Option<[i32; 3]>,
+    style_texture: Option<egui::TextureId>,
+    tile_remap: Option<&dyn Fn(u16) -> u16>,
+) -> (egui::Response, Option<[i32; 3]>) {
     let available = ui.available_size();
     let size = egui::vec2(available.x.max(320.0), available.y.max(240.0));
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
@@ -355,7 +375,7 @@ pub fn render_mesh_with_mode_and_selection_and_style(
         RenderMode::Solid => render_solid_mesh(&painter, rect, mesh, camera),
         RenderMode::Tiles => {
             if let Some(texture_id) = style_texture {
-                render_tiles_mesh(&painter, rect, mesh, camera, texture_id);
+                render_tiles_mesh_with_remap(&painter, rect, mesh, camera, texture_id, tile_remap);
             } else {
                 render_solid_mesh(&painter, rect, mesh, camera);
                 painter.text(

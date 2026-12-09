@@ -150,6 +150,13 @@ impl App {
                         RenderMode::TopDown.label(),
                     );
                 });
+                ui.separator();
+                if ui
+                    .checkbox(&mut self.animations_enabled, "Animations (ANIM)")
+                    .changed()
+                {
+                    self.reset_animation_playback();
+                }
             });
 
             ui.menu_button("Map", |ui| {
@@ -179,6 +186,7 @@ impl App {
         menu.set_map_loaded(self.loaded.is_some());
         menu.set_recent(&self.recent_paths);
         menu.set_render_mode(self.render_mode);
+        menu.set_animations(self.animations_enabled);
         let actions = menu.drain_actions();
         for action in actions {
             match action {
@@ -227,6 +235,10 @@ impl App {
                 }
                 crate::native_menu::NativeMenuAction::RenderTopDown => {
                     self.render_mode = RenderMode::TopDown;
+                }
+                crate::native_menu::NativeMenuAction::ToggleAnimations => {
+                    self.animations_enabled = !self.animations_enabled;
+                    self.reset_animation_playback();
                 }
                 crate::native_menu::NativeMenuAction::ShowMapInfo => self.show_map_info = true,
                 crate::native_menu::NativeMenuAction::MapDimensions => {

@@ -31,6 +31,7 @@ pub enum NativeMenuAction {
     RenderSolid,
     RenderTiles,
     RenderTopDown,
+    ToggleAnimations,
     ShowMapInfo,
     Controls,
 }
@@ -61,6 +62,8 @@ pub struct NativeMenu {
     render_tiles_item: CheckMenuItem,
     render_top_down: MenuId,
     render_top_down_item: CheckMenuItem,
+    animations: MenuId,
+    animations_item: CheckMenuItem,
     show_map_info: MenuId,
     controls: MenuId,
 }
@@ -202,6 +205,9 @@ impl NativeMenu {
         )
         .map_err(|error| format!("could not create Render menu: {error}"))?;
 
+        let animations_item = CheckMenuItem::new("Animations (ANIM)", true, false, None);
+        let animations_id = animations_item.id().clone();
+
         let export_menu = Submenu::with_items("Export", true, &[&export_obj, &export_gltf])
             .map_err(|error| format!("could not create Export menu: {error}"))?;
 
@@ -247,6 +253,8 @@ impl NativeMenu {
                 &reset,
                 &PredefinedMenuItem::separator(),
                 &render_menu,
+                &PredefinedMenuItem::separator(),
+                &animations_item,
             ],
         )
         .map_err(|error| format!("could not create View menu: {error}"))?;
@@ -288,6 +296,8 @@ impl NativeMenu {
             render_tiles_item,
             render_top_down: render_top_down_id,
             render_top_down_item,
+            animations: animations_id,
+            animations_item,
             show_map_info: show_map_info_id,
             controls: controls_id,
         })
@@ -322,6 +332,10 @@ impl NativeMenu {
             }
         }
         self.clear_recent_item.set_enabled(!recent.is_empty());
+    }
+
+    pub fn set_animations(&self, enabled: bool) {
+        self.animations_item.set_checked(enabled);
     }
 
     pub fn set_render_mode(&self, mode: crate::render3d::RenderMode) {
@@ -375,6 +389,8 @@ impl NativeMenu {
                 NativeMenuAction::RenderTiles
             } else if event.id == self.render_top_down {
                 NativeMenuAction::RenderTopDown
+            } else if event.id == self.animations {
+                NativeMenuAction::ToggleAnimations
             } else if event.id == self.show_map_info {
                 NativeMenuAction::ShowMapInfo
             } else if event.id == self.controls {

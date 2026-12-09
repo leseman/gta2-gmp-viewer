@@ -15,6 +15,7 @@ struct TileTriangle {
     color: egui::Color32,
 }
 
+#[allow(dead_code)] // Kept as the un-remapped rendering API alongside animated rendering.
 pub(super) fn render_tiles_mesh(
     painter: &egui::Painter,
     rect: egui::Rect,
@@ -22,13 +23,28 @@ pub(super) fn render_tiles_mesh(
     camera: &OrbitCamera,
     texture_id: egui::TextureId,
 ) {
+    render_tiles_mesh_with_remap(painter, rect, mesh, camera, texture_id, None);
+}
+
+pub(super) fn render_tiles_mesh_with_remap(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    mesh: &Mesh3D,
+    camera: &OrbitCamera,
+    texture_id: egui::TextureId,
+    tile_remap: Option<&dyn Fn(u16) -> u16>,
+) {
     let mut triangles = Vec::new();
     for (triangle_index, source_indices) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
-        let tile_id = mesh
+        let source_tile_id = mesh
             .triangle_tile_ids
             .get(triangle_index)
             .copied()
             .unwrap_or(0);
+        let tile_id = match tile_remap {
+            Some(remap) => remap(source_tile_id),
+            None => source_tile_id,
+        };
         if tile_id == 0 || usize::from(tile_id) >= usize::from(crate::mesh::TILE_COUNT) {
             continue;
         }

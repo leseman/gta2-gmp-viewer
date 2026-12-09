@@ -21,7 +21,11 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1180.0, 800.0])
-            .with_min_inner_size([760.0, 520.0]),
+            .with_min_inner_size([760.0, 520.0])
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("icon.png"))
+                    .expect("embedded application icon must be a valid PNG"),
+            ),
         ..Default::default()
     };
 
@@ -30,4 +34,15 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |_cc| Ok(Box::new(app::App::new(initial_path)))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn embedded_icon_is_valid_png() {
+        let icon = eframe::icon_data::from_png_bytes(include_bytes!("icon.png"))
+            .expect("embedded application icon");
+        assert_eq!((icon.width, icon.height), (512, 512));
+        assert_eq!(icon.rgba.len(), 512 * 512 * 4);
+    }
 }
