@@ -176,23 +176,25 @@ pub fn extract_cell(map: &GmpMap, x: i32, y: i32, z: i32) -> Mesh3D; // later
 pub fn project(mesh: &Mesh3D, camera: &OrbitCamera, rect: Rect) -> ProjectedMesh;
 ```
 
-### Reuse from GTA2-RE
+### Reuse from `gta2-rs`
 
-Add a **path dependency**, not a copied fork:
+Add a **pinned Git dependency**, not a copied fork:
 
 ```toml
 [dependencies]
 eframe = "0.38"
 rfd = "0.18"
-gta2-rs = { path = "../GTA2-RE" }   # folder name needs no shell quoting here
+gta2-rs = { git = "https://github.com/leseman/gta2-rs.git", rev = "7f28cbae2ce1b35ad93d21a95329136381bcc918" }
 
 [profile.release]
 opt-level = 2
 ```
 
 The crate's package name is `gta2-rs`; its Rust import name is `gta2_rs`.
-The `GMP viewer` folder is a sibling of `GTA2-RE` under `Opencode`, so
-`../GTA2-RE` is correct when commands are run from `GMP viewer/`.
+Cargo can fetch this revision itself; a local `GTA2-RE` checkout is not
+required. Development against local `gta2-rs` changes can use a temporary
+Cargo patch or a locally modified dependency without changing the shared
+checkout.
 
 #### Directly reusable today
 

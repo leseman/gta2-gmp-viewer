@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 eframe = "0.38"
-gta2-rs = { path = "../GTA2-RE" }
+gta2-rs = { git = "https://github.com/leseman/gta2-rs.git", rev = "7f28cbae2ce1b35ad93d21a95329136381bcc918" }
 rfd = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies]

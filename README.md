@@ -111,6 +111,14 @@ cp target/release/gmp-viewer ./gmp-viewer
 ./gmp-viewer /path/to/GTA2/data/wil.gmp
 ```
 
+**Source checkout:** no `GTA2-RE` sibling checkout is required. `gta2-rs` is
+fetched automatically by Cargo from its pinned `gta2-rs` Git revision. Building
+from source still needs Rust/Cargo, network access for uncached dependencies,
+and your original GTA2 `.GMP` maps; `.STY` styles are optional. A prebuilt
+`gmp-viewer` binary needs neither Cargo nor `gta2-rs`, only your maps (and
+optional styles). No GTA2-RE game checkout or game engine installation is
+required.
+
 On Windows use `gmp-viewer.exe`; on macOS/Linux the binary is `gmp-viewer`.
 Open a map with the file picker or drag it onto the window. The command-line
 path, picker, and drag-and-drop forms are optional ways to choose the same
