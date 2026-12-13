@@ -23,7 +23,8 @@ pub(crate) use map_view::{
 };
 use math::{cross, dot, normalize, sub};
 use overlay::{
-    draw_edge, render_axes, render_bounding_box, render_compass, render_grid, render_zones,
+    draw_edge, render_axes, render_bounding_box, render_compass, render_grid, render_markers,
+    render_routes_3d, render_zones,
 };
 use picking::render_selection_highlight;
 #[cfg(test)]
@@ -224,6 +225,25 @@ pub struct ZoneOverlay {
     pub name: String,
 }
 
+/// Colour for a GTA1 marker kind, shared by the overview and 3D overlay.
+pub fn marker_color(kind: MarkerKind) -> egui::Color32 {
+    match kind {
+        MarkerKind::Object => egui::Color32::from_rgb(80, 220, 100),
+        MarkerKind::Car => egui::Color32::from_rgb(255, 200, 60),
+        MarkerKind::PoliceSpawn => egui::Color32::from_rgb(80, 140, 255),
+        MarkerKind::HospitalSpawn => egui::Color32::from_rgb(255, 255, 255),
+        MarkerKind::FireSpawn => egui::Color32::from_rgb(255, 90, 60),
+    }
+}
+
+/// Colour for a GTA1 route kind, shared by the overview and 3D overlay.
+pub fn route_color(kind: &RouteKind) -> egui::Color32 {
+    match kind {
+        RouteKind::Police => egui::Color32::from_rgb(255, 60, 60),
+        RouteKind::Roadblock(_) => egui::Color32::from_rgb(200, 200, 210),
+    }
+}
+
 /// Kind of point marker shown on the overview/3D map.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkerKind {
@@ -371,6 +391,36 @@ pub fn render_mesh_with_mode_and_selection_and_style_remapped_and_zones(
     zones: &[ZoneOverlay],
     map: Option<&GmpMap>,
 ) -> (egui::Response, Option<[i32; 3]>) {
+    render_mesh_with_overlays(
+        ui,
+        mesh,
+        camera,
+        render_mode,
+        selected_cell,
+        style_texture,
+        tile_remap,
+        zones,
+        map,
+        &[],
+        &[],
+    )
+}
+
+/// Full 3D render with zones plus GTA1 point markers and route polylines.
+#[allow(clippy::too_many_arguments)]
+pub fn render_mesh_with_overlays(
+    ui: &mut egui::Ui,
+    mesh: &Mesh3D,
+    camera: &mut OrbitCamera,
+    render_mode: RenderMode,
+    selected_cell: Option<[i32; 3]>,
+    style_texture: Option<egui::TextureId>,
+    tile_remap: Option<&dyn Fn(u16) -> u16>,
+    zones: &[ZoneOverlay],
+    map: Option<&GmpMap>,
+    markers: &[MarkerOverlay],
+    routes: &[RouteOverlay],
+) -> (egui::Response, Option<[i32; 3]>) {
     let available = ui.available_size();
     let size = egui::vec2(available.x.max(320.0), available.y.max(240.0));
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
@@ -513,6 +563,8 @@ pub fn render_mesh_with_mode_and_selection_and_style_remapped_and_zones(
         RenderMode::TopDown => {}
     }
     render_zones(&painter, rect, camera, zones);
+    render_routes_3d(&painter, rect, camera, routes);
+    render_markers(&painter, rect, camera, markers);
     render_axes(&painter, camera, rect, selected_cell);
     if let Some(cell) = selected_cell {
         render_selection_highlight(&painter, rect, camera, cell, render_mode, map);

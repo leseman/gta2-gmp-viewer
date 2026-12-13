@@ -267,3 +267,59 @@ pub(super) fn render_zones(
         }
     }
 }
+
+/// Point markers (GTA1 objects, cars, spawn points) projected into the 3D view.
+pub(super) fn render_markers(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    camera: &OrbitCamera,
+    markers: &[super::MarkerOverlay],
+) {
+    for marker in markers {
+        let world = [
+            marker.x as f32 + 0.5,
+            marker.y as f32 + 0.5,
+            marker.z as f32 + 0.5,
+        ];
+        let Some(projected) = project_point(world, camera, rect) else {
+            continue;
+        };
+        let color = super::marker_color(marker.kind);
+        // Constant screen-space radius so markers stay visible at any zoom.
+        let radius = 5.0;
+        painter.circle_filled(projected.screen, radius, color);
+        painter.circle_stroke(
+            projected.screen,
+            radius,
+            egui::Stroke::new(1.5, egui::Color32::BLACK),
+        );
+    }
+}
+
+/// Route polylines projected into the 3D view.
+pub(super) fn render_routes_3d(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    camera: &OrbitCamera,
+    routes: &[super::RouteOverlay],
+) {
+    for route in routes {
+        let color = super::route_color(&route.kind);
+        let stroke = egui::Stroke::new(2.0, color);
+        let points: Vec<egui::Pos2> = route
+            .points
+            .iter()
+            .filter_map(|[x, y, z]| {
+                project_point(
+                    [*x as f32 + 0.5, *y as f32 + 0.5, *z as f32 + 0.5],
+                    camera,
+                    rect,
+                )
+                .map(|p| p.screen)
+            })
+            .collect();
+        if points.len() >= 2 {
+            painter.add(egui::Shape::line(points, stroke));
+        }
+    }
+}

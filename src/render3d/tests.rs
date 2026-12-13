@@ -1178,3 +1178,45 @@ fn zones_render_purple_rectangles_and_names() {
         _ => false,
     }));
 }
+
+#[test]
+fn markers_and_routes_render_in_3d_view() {
+    let ctx = egui::Context::default();
+    let markers = [MarkerOverlay {
+        x: 2,
+        y: 3,
+        z: 0,
+        kind: MarkerKind::PoliceSpawn,
+        label: "Police".to_string(),
+    }];
+    let routes = [RouteOverlay {
+        points: vec![[2, 3, 0], [5, 3, 0], [5, 8, 0]],
+        kind: RouteKind::Police,
+    }];
+    let mut camera = camera();
+    camera.target = [3.5, 4.0, 0.0];
+    camera.distance = 10.0;
+    camera.pitch = 1.0;
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320.0, 240.0));
+        let painter = ui.painter_at(rect);
+        render_routes_3d(&painter, rect, &camera, &routes);
+        render_markers(&painter, rect, &camera, &markers);
+    });
+    output.textures_delta.clear();
+
+    // The marker should produce a filled circle with the police-spawn blue color.
+    let police_blue = marker_color(MarkerKind::PoliceSpawn);
+    assert!(output.shapes.iter().any(|clipped| match &clipped.shape {
+        egui::Shape::Circle(circle) => circle.fill == police_blue,
+        _ => false,
+    }));
+    // The route should produce a line path with the police red color.
+    let police_red = route_color(&RouteKind::Police);
+    assert!(output.shapes.iter().any(|clipped| match &clipped.shape {
+        egui::Shape::Path(path) => {
+            path.stroke.color == eframe::epaint::ColorMode::Solid(police_red)
+        }
+        _ => false,
+    }));
+}

@@ -17,24 +17,7 @@ pub(super) fn surface_color(surface: MapSurface) -> egui::Color32 {
     }
 }
 
-/// Colours for the GTA1 marker kinds on the overview.
-pub(super) fn marker_color(kind: MarkerKind) -> egui::Color32 {
-    match kind {
-        MarkerKind::Object => egui::Color32::from_rgb(80, 220, 100),
-        MarkerKind::Car => egui::Color32::from_rgb(255, 200, 60),
-        MarkerKind::PoliceSpawn => egui::Color32::from_rgb(80, 140, 255),
-        MarkerKind::HospitalSpawn => egui::Color32::from_rgb(255, 255, 255),
-        MarkerKind::FireSpawn => egui::Color32::from_rgb(255, 90, 60),
-    }
-}
-
-/// Colour for a route polyline.
-pub(super) fn route_color(kind: &RouteKind) -> egui::Color32 {
-    match kind {
-        RouteKind::Police => egui::Color32::from_rgb(255, 60, 60),
-        RouteKind::Roadblock(_) => egui::Color32::from_rgb(200, 200, 210),
-    }
-}
+use super::{marker_color, route_color};
 
 /// Extra overlays drawn on top of the surface cells: zones, point markers,
 /// and route polylines.

@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::render3d::{
-    render_map_overview_full, render_map_overview_with_zones,
-    render_mesh_with_mode_and_selection_and_style_remapped_and_zones, render_minimap, MapOverlays,
+    render_map_overview_full, render_map_overview_with_zones, render_mesh_with_overlays,
+    render_minimap, MapOverlays,
 };
 
 impl App {
@@ -241,18 +241,19 @@ impl App {
                         None
                     };
                     let map = self.loaded.as_ref().map(|loaded| &loaded.map);
-                    let (response, picked_cell) =
-                        render_mesh_with_mode_and_selection_and_style_remapped_and_zones(
-                            ui,
-                            &self.rendered_mesh,
-                            &mut self.camera,
-                            self.render_mode,
-                            self.selected_cell,
-                            style_texture,
-                            tile_remap,
-                            &zones,
-                            map,
-                        );
+                    let (response, picked_cell) = render_mesh_with_overlays(
+                        ui,
+                        &self.rendered_mesh,
+                        &mut self.camera,
+                        self.render_mode,
+                        self.selected_cell,
+                        style_texture,
+                        tile_remap,
+                        &zones,
+                        map,
+                        &markers,
+                        &routes,
+                    );
                     if response.clicked() {
                         self.selected_cell = picked_cell;
                         self.selected_face = None;
