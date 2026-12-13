@@ -30,10 +30,23 @@ impl App {
                     .as_ref()
                     .is_some_and(|loaded| loaded.gta1.is_some())
                 {
-                    self.status = Some(format!(
-                        "Loaded {}. GTA1 CMP is geometry-only; .G24 tile styles are not supported yet.",
-                        path.display()
-                    ));
+                    let style_number = self
+                        .loaded
+                        .as_ref()
+                        .and_then(|l| l.gta1.as_ref())
+                        .map(|g| g.header().style)
+                        .unwrap_or(0);
+                    if self.style.is_some() {
+                        self.status = Some(format!(
+                            "Loaded {}. GTA1 CMP with style{style_number:03}.g24 tiles.",
+                            path.display()
+                        ));
+                    } else {
+                        self.status = Some(format!(
+                            "Loaded {}. Place style{style_number:03}.g24 beside the map for tile textures.",
+                            path.display()
+                        ));
+                    }
                 }
             }
             Err(error) => {
@@ -171,8 +184,10 @@ impl App {
 
     pub(super) fn browse_for_style(&mut self) {
         let mut dialog = rfd::FileDialog::new()
-            .set_title("Open a GTA2 Style file")
+            .set_title("Open a style file")
+            .add_filter("Supported styles", &["sty", "STY", "g24", "G24"])
             .add_filter("GTA2 Style", &["sty", "STY"])
+            .add_filter("GTA1 G24 Style", &["g24", "G24"])
             .add_filter("All files", &["*"]);
         let current_directory = self
             .style
@@ -210,6 +225,16 @@ impl App {
     }
 
     fn try_load_matching_style(&mut self, map_path: &Path) {
+        // GTA1 CMP maps use styleNNN.g24 based on the CMP header's style number.
+        if let Some(loaded) = &self.loaded {
+            if let Some(gta1) = &loaded.gta1 {
+                let style_number = gta1.header().style;
+                if let Some(style_path) = crate::style::gta1_style_path(map_path, style_number) {
+                    self.load_style_path(style_path);
+                    return;
+                }
+            }
+        }
         if let Some(style_path) = crate::style::matching_style_path(map_path) {
             self.load_style_path(style_path);
         }

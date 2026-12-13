@@ -10,6 +10,7 @@
 
 pub mod cmp;
 mod convert;
+pub mod g24;
 
 #[cfg(test)]
 mod tests;

@@ -28,6 +28,17 @@ impl LoadedStyle {
                 .filter(|&tile| sty.tile_groups.is_water(tile))
                 .collect();
             (tiles, water_tiles)
+        } else if crate::gta1::g24::is_g24(&data) {
+            // GTA1 .G24 style: paged 64×64 indexed tiles + paged CLUTs.
+            let g24 = crate::gta1::g24::parse(&data).map_err(|error| {
+                format!("could not parse G24 style {}: {error}", path.display())
+            })?;
+            let tiles = crate::gta1::g24::decode_tiles(&g24).map_err(|error| {
+                format!("could not decode tiles in {}: {error}", path.display())
+            })?;
+            // Water detection for GTA1 is deferred; the overview falls back to
+            // surface classification.
+            (tiles, Vec::new())
         } else {
             let ps1 = crate::ps1_style::decode(&data)
                 .map_err(|error| format!("could not parse style {}: {error}", path.display()))?;
@@ -48,6 +59,28 @@ impl LoadedStyle {
             water_tiles,
         })
     }
+}
+
+/// Find the `styleNNN.g24` file for a GTA1 `.CMP` map, using the style number
+/// from the CMP header. Looks in the same directory as the map.
+pub fn gta1_style_path(map_path: &Path, style_number: u8) -> Option<PathBuf> {
+    let directory = map_path.parent()?;
+    let wanted = format!("style{style_number:03}.g24");
+    let entries = std::fs::read_dir(directory).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        if path
+            .file_name()
+            .map(|name| name.to_string_lossy().eq_ignore_ascii_case(&wanted))
+            .unwrap_or(false)
+        {
+            return Some(path);
+        }
+    }
+    None
 }
 
 /// Find a case-insensitive `.sty` sibling named after the map (`ste.gmp` ->

@@ -628,9 +628,9 @@ untouched.
       objects, parked cars, police/hospital/fire spawns, police/roadblock routes.
 
 ### Phase 3 — G24 tiles
-- [ ] G24 header/offset parser + tile/CLUT decoder.
-- [ ] Atlas slots (side `N`, lid `256 + N`), `LoadedStyle` integration.
-- [ ] Automatic `styleNNN.g24` discovery beside the map; Open-style filter.
+- [x] G24 header/offset parser + tile/CLUT decoder (`src/gta1/g24.rs`).
+- [x] Atlas slots (side `N`, lid `256 + N`), `LoadedStyle` integration.
+- [x] Automatic `styleNNN.g24` discovery beside the map; Open-style filter.
 - [ ] Validate flips/rotation/remap and tile-0 handling in Tiles mode.
 - [ ] Optional: `.gry` 8-bit support.
 
