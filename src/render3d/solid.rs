@@ -78,11 +78,24 @@ pub(super) fn render_solid_mesh(
             .partial_cmp(&a.depth)
             .unwrap_or(std::cmp::Ordering::Equal)
     });
+
+    // Emit every triangle into one untextured mesh instead of one
+    // `convex_polygon` per triangle. Closed filled paths are antialiased, so
+    // adjacent triangles leave hairline seams through which the grid and
+    // viewport background leak; that reads as stray wireframe lines over the
+    // solid shading. Mesh triangles are filled without feathering, matching
+    // the textured Tiles renderer.
+    let mut emesh = egui::Mesh::default();
     for triangle in triangles {
-        painter.add(egui::Shape::convex_polygon(
-            triangle.points.to_vec(),
-            triangle.color,
-            egui::Stroke::NONE,
-        ));
+        let base = emesh.vertices.len() as u32;
+        for pos in triangle.points {
+            emesh.vertices.push(egui::epaint::Vertex {
+                pos,
+                uv: egui::epaint::WHITE_UV,
+                color: triangle.color,
+            });
+        }
+        emesh.add_triangle(base, base + 1, base + 2);
     }
+    painter.add(egui::Shape::mesh(emesh));
 }

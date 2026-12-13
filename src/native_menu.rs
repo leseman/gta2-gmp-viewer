@@ -17,8 +17,11 @@ pub enum NativeMenuAction {
     OpenStyle,
     OpenRecent(usize),
     ClearRecent,
+    OpenRecentStyle(usize),
+    ClearRecentStyles,
     GoTo,
     MapDimensions,
+    MoveSelection(crate::app::SelectionDirection),
     ExportObj,
     ExportGltf,
     CloseMap,
@@ -51,8 +54,14 @@ pub struct NativeMenu {
     open_recent_items: [MenuItem; 3],
     clear_recent: MenuId,
     clear_recent_item: MenuItem,
+    open_recent_style: [MenuId; 3],
+    open_recent_style_items: [MenuItem; 3],
+    clear_recent_styles: MenuId,
+    clear_recent_styles_item: MenuItem,
     go_to: MenuId,
     map_dimensions: MenuId,
+    /// Ids of the **Move selection** items, in `SelectionDirection::ALL` order.
+    move_selection: [MenuId; 6],
     export_obj: MenuId,
     export_gltf: MenuId,
     close_map: MenuId,
@@ -118,6 +127,30 @@ impl NativeMenu {
             Some(Accelerator::new(command, Code::KeyD)),
         );
 
+        let ctrl = Modifiers::CONTROL;
+        let ctrl_shift = Modifiers::CONTROL | Modifiers::SHIFT;
+        let move_items = crate::app::SelectionDirection::ALL.map(|direction| {
+            let (modifiers, code) = match direction {
+                crate::app::SelectionDirection::Left => (ctrl, Code::ArrowLeft),
+                crate::app::SelectionDirection::Right => (ctrl, Code::ArrowRight),
+                crate::app::SelectionDirection::Up => (ctrl, Code::ArrowUp),
+                crate::app::SelectionDirection::Down => (ctrl, Code::ArrowDown),
+                crate::app::SelectionDirection::Forward => (ctrl_shift, Code::ArrowUp),
+                crate::app::SelectionDirection::Backward => (ctrl_shift, Code::ArrowDown),
+            };
+            MenuItem::new(
+                direction.label(),
+                true,
+                Some(Accelerator::new(modifiers, code)),
+            )
+        });
+        let move_item_refs = move_items
+            .iter()
+            .map(|item| item as &dyn muda::IsMenuItem)
+            .collect::<Vec<_>>();
+        let move_selection_menu = Submenu::with_items("Move selection", true, &move_item_refs)
+            .map_err(|error| format!("could not create Move selection menu: {error}"))?;
+
         let export_obj = MenuItem::new(crate::mesh_export::ExportFormat::Obj.label(), true, None);
         let export_gltf = MenuItem::new(crate::mesh_export::ExportFormat::Gltf.label(), true, None);
 
@@ -153,15 +186,28 @@ impl NativeMenu {
             recent_items[1].id().clone(),
             recent_items[2].id().clone(),
         ];
-        let clear_recent = MenuItem::new("Clear recent", false, None);
+        let clear_recent = MenuItem::new("Clear recent maps", false, None);
         let clear_recent_id = clear_recent.id().clone();
         let recent_separator = PredefinedMenuItem::separator();
+        let recent_style_items = [
+            MenuItem::new("Recent 1", false, None),
+            MenuItem::new("Recent 2", false, None),
+            MenuItem::new("Recent 3", false, None),
+        ];
+        let recent_style_ids = [
+            recent_style_items[0].id().clone(),
+            recent_style_items[1].id().clone(),
+            recent_style_items[2].id().clone(),
+        ];
+        let clear_recent_styles = MenuItem::new("Clear recent styles", false, None);
+        let clear_recent_styles_id = clear_recent_styles.id().clone();
         let go_to_id = go_to.id().clone();
         let map_dimensions_id = map_dimensions.id().clone();
+        let move_selection_ids = move_items.each_ref().map(|item| item.id().clone());
         let export_obj_id = export_obj.id().clone();
         let export_gltf_id = export_gltf.id().clone();
         let open_recent = Submenu::with_items(
-            "Open recent",
+            "Open recent map",
             true,
             &[
                 &recent_items[0],
@@ -171,7 +217,19 @@ impl NativeMenu {
                 &clear_recent,
             ],
         )
-        .map_err(|error| format!("could not create Open recent menu: {error}"))?;
+        .map_err(|error| format!("could not create Open recent map menu: {error}"))?;
+        let open_recent_style = Submenu::with_items(
+            "Open recent style",
+            true,
+            &[
+                &recent_style_items[0],
+                &recent_style_items[1],
+                &recent_style_items[2],
+                &PredefinedMenuItem::separator(),
+                &clear_recent_styles,
+            ],
+        )
+        .map_err(|error| format!("could not create Open recent style menu: {error}"))?;
 
         let render_wireframe_item = CheckMenuItem::new(
             crate::render3d::RenderMode::Wireframe.label(),
@@ -251,6 +309,7 @@ impl NativeMenu {
                 &open_map,
                 &open_style,
                 &open_recent,
+                &open_recent_style,
                 &PredefinedMenuItem::separator(),
                 &export_menu,
                 &PredefinedMenuItem::separator(),
@@ -259,8 +318,17 @@ impl NativeMenu {
             ],
         )
         .map_err(|error| format!("could not create File menu: {error}"))?;
-        let edit_menu = Submenu::with_items("Edit", true, &[&go_to, &map_dimensions])
-            .map_err(|error| format!("could not create Edit menu: {error}"))?;
+        let edit_menu = Submenu::with_items(
+            "Edit",
+            true,
+            &[
+                &go_to,
+                &map_dimensions,
+                &PredefinedMenuItem::separator(),
+                &move_selection_menu,
+            ],
+        )
+        .map_err(|error| format!("could not create Edit menu: {error}"))?;
         let view_menu = Submenu::with_items(
             "View",
             true,
@@ -271,15 +339,13 @@ impl NativeMenu {
                 &fit,
                 &reset,
                 &PredefinedMenuItem::separator(),
-                &render_menu,
-                &PredefinedMenuItem::separator(),
                 &animations_item,
                 &PredefinedMenuItem::separator(),
                 &zones_menu,
             ],
         )
         .map_err(|error| format!("could not create View menu: {error}"))?;
-        let map_menu = Submenu::with_items("Map", true, &[&show_map_info])
+        let map_menu = Submenu::with_items("Map", true, &[&render_menu, &show_map_info])
             .map_err(|error| format!("could not create Map menu: {error}"))?;
         let help_menu = Submenu::with_items("Help", true, &[&controls])
             .map_err(|error| format!("could not create Help menu: {error}"))?;
@@ -299,8 +365,13 @@ impl NativeMenu {
             open_recent_items: recent_items,
             clear_recent: clear_recent_id,
             clear_recent_item: clear_recent,
+            open_recent_style: recent_style_ids,
+            open_recent_style_items: recent_style_items,
+            clear_recent_styles: clear_recent_styles_id,
+            clear_recent_styles_item: clear_recent_styles,
             go_to: go_to_id,
             map_dimensions: map_dimensions_id,
+            move_selection: move_selection_ids,
             export_obj: export_obj_id,
             export_gltf: export_gltf_id,
             close_map: close_map_id,
@@ -351,6 +422,14 @@ impl NativeMenu {
         }
     }
 
+    /// Enable the **Move selection** items only while a block is selected.
+    pub fn set_selection_active(&self, active: bool) {
+        let items = self._menu.items();
+        for id in &self.move_selection {
+            set_menu_item_enabled(&items, id, active);
+        }
+    }
+
     pub fn set_recent(&self, recent: &[std::path::PathBuf]) {
         for (index, item) in self.open_recent_items.iter().enumerate() {
             if let Some(path) = recent.get(index) {
@@ -362,6 +441,20 @@ impl NativeMenu {
             }
         }
         self.clear_recent_item.set_enabled(!recent.is_empty());
+    }
+
+    pub fn set_recent_styles(&self, recent: &[std::path::PathBuf]) {
+        for (index, item) in self.open_recent_style_items.iter().enumerate() {
+            if let Some(path) = recent.get(index) {
+                item.set_text(crate::app::recent_label(path, index));
+                item.set_enabled(true);
+            } else {
+                item.set_text(format!("Recent {}", index + 1));
+                item.set_enabled(false);
+            }
+        }
+        self.clear_recent_styles_item
+            .set_enabled(!recent.is_empty());
     }
 
     pub fn set_animations(&self, enabled: bool) {
@@ -402,10 +495,17 @@ impl NativeMenu {
                 NativeMenuAction::OpenRecent(index)
             } else if event.id == self.clear_recent {
                 NativeMenuAction::ClearRecent
+            } else if let Some(index) = self.open_recent_style.iter().position(|id| *id == event.id)
+            {
+                NativeMenuAction::OpenRecentStyle(index)
+            } else if event.id == self.clear_recent_styles {
+                NativeMenuAction::ClearRecentStyles
             } else if event.id == self.go_to {
                 NativeMenuAction::GoTo
             } else if event.id == self.map_dimensions {
                 NativeMenuAction::MapDimensions
+            } else if let Some(index) = self.move_selection.iter().position(|id| *id == event.id) {
+                NativeMenuAction::MoveSelection(crate::app::SelectionDirection::ALL[index])
             } else if event.id == self.export_obj {
                 NativeMenuAction::ExportObj
             } else if event.id == self.export_gltf {

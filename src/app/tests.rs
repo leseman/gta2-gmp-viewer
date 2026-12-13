@@ -36,6 +36,28 @@ fn minimal_dmap_gmp() -> Vec<u8> {
     gmp
 }
 
+fn minimal_gta1_cmp() -> Vec<u8> {
+    // Minimal valid GTA1 CMP: all-zero header fields, empty base (all-zero = no columns),
+    // and the fixed-size location section. No nav_data because nav_data_size=0.
+    // File structure: 28-byte header + 256*256*4 base + 108 location + 0 nav_data
+    const BASE_SIZE: usize = 256 * 256 * 4;
+    let mut data = Vec::with_capacity(28 + BASE_SIZE + 108);
+    data.extend_from_slice(&331_u32.to_le_bytes()); // version
+    data.push(1); // style number
+    data.push(0); // sample number
+    data.extend_from_slice(&0_u16.to_le_bytes()); // reserved
+    data.extend_from_slice(&0_u32.to_le_bytes()); // route_size
+    data.extend_from_slice(&0_u32.to_le_bytes()); // object_pos_size
+    data.extend_from_slice(&0_u32.to_le_bytes()); // column_size
+    data.extend_from_slice(&0_u32.to_le_bytes()); // block_size
+    data.extend_from_slice(&0_u32.to_le_bytes()); // nav_data_size
+                                                  // base: all zeros (no columns)
+    data.extend_from_slice(&[0u8; BASE_SIZE]);
+    // location: 108 bytes (fixed-size)
+    data.extend_from_slice(&[0u8; 108]);
+    data
+}
+
 #[test]
 fn persistent_recent_path_is_used_when_no_explicit_path_is_given() {
     let recent = vec![PathBuf::from("recent.gmp"), PathBuf::from("older.gmp")];
@@ -93,6 +115,37 @@ fn invalid_gmp_is_an_error_not_a_panic() {
 }
 
 #[test]
+fn synthetic_gta1_cmp_dispatches_to_the_converter() {
+    let loaded = LoadedMap::from_bytes(PathBuf::from("synthetic.cmp"), &minimal_gta1_cmp())
+        .expect("minimal GTA1 CMP should parse");
+
+    assert_eq!(loaded.inventory.file_type, *b"CMP1");
+    assert_eq!(loaded.inventory.version_code, 331);
+    assert_eq!(loaded.inventory.chunks.len(), 7);
+    assert!(loaded.gta1.is_some());
+    assert_eq!(loaded.summary.num_blocks, 1, "the reserved air block");
+    assert_eq!(loaded.summary.occupied_cells, 0);
+}
+
+#[test]
+fn gta1_cmp_map_info_labels_the_format_and_compression() {
+    let loaded = LoadedMap::from_bytes(PathBuf::from("synthetic.cmp"), &minimal_gta1_cmp())
+        .expect("minimal GTA1 CMP should parse");
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        render_map_info(ui, Some(&loaded), &Mesh3D::default());
+    });
+    output.textures_delta.clear();
+
+    let mut rendered = String::new();
+    for clipped in &output.shapes {
+        collect_shape_text(&clipped.shape, &mut rendered);
+    }
+    assert!(rendered.contains("GTA1 CMP"), "{rendered}");
+    assert!(rendered.contains("CMP base/column/block"), "{rendered}");
+}
+
+#[test]
 fn missing_file_is_reported_and_stale_map_is_cleared() {
     let mut app = App::new(None);
     app.load_path(PathBuf::from(
@@ -121,6 +174,32 @@ fn local_released_maps_load_when_test_data_is_set() {
         assert!(loaded.summary.num_blocks > 1, "{name}");
         assert!(loaded.summary.occupied_cells > 0, "{name}");
         assert!(loaded.inventory.has_dmap(), "{name}");
+    }
+}
+
+#[test]
+fn local_gta1_maps_load_through_the_format_dispatcher_when_test_data_is_set() {
+    let Some(root) = std::env::var_os("GMP_VIEWER_GTA1_DATA") else {
+        return;
+    };
+    let root = PathBuf::from(root);
+
+    for name in ["miami.cmp", "nyc.cmp", "sanb.cmp"] {
+        let path = root.join(name);
+        if !path.exists() {
+            continue;
+        }
+        let loaded =
+            LoadedMap::load(&path).unwrap_or_else(|error| panic!("{name} should load: {error}"));
+        assert_eq!(loaded.inventory.file_type, *b"CMP1", "{name}");
+        assert!(loaded.gta1.is_some(), "{name}");
+        assert!(loaded.summary.occupied_cells > 0, "{name}");
+        assert_eq!(loaded.summary.min_z, Some(0), "{name}");
+        assert!(
+            loaded.summary.max_z.is_some_and(|z| (0..=5).contains(&z)),
+            "{name}"
+        );
+        assert!(loaded.mesh.triangle_count() > 0, "{name}");
     }
 }
 
@@ -230,6 +309,71 @@ fn viewport_title_uses_opened_file_names_and_loaded_style() {
 }
 
 #[test]
+fn map_panel_keeps_the_selected_tile_section_collapsed_without_a_selection() {
+    let mut app = App::new(None);
+    let loaded = LoadedMap::from_bytes(PathBuf::from("synthetic.gmp"), &minimal_dmap_gmp())
+        .expect("minimal DMAP should parse");
+    app.loaded = Some(loaded);
+    let loaded = app.loaded.as_mut().unwrap();
+    loaded.map.blocks.push(gta2_rs::map::BlockInfo {
+        left: 1,
+        right: 2,
+        top: 3,
+        bottom: 4,
+        lid: 5,
+        arrows: 0,
+        slope_type: 1,
+    });
+    loaded.map.columns[256 + 1] = Some(gta2_rs::map::Column {
+        height: 1,
+        offset: 0,
+        block_ids: vec![1],
+    });
+    app.selected_cell = Some([1, 1, 0]);
+
+    let render_panel = |app: &mut App| {
+        let ctx = egui::Context::default();
+        let mut first = ctx.run_ui(egui::RawInput::default(), |ui| app.map_panel(ui));
+        first.textures_delta.clear();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.map_panel(ui));
+        output.textures_delta.clear();
+        let mut rendered = String::new();
+        for clipped in &output.shapes {
+            collect_shape_text(&clipped.shape, &mut rendered);
+        }
+        rendered
+    };
+
+    app.selected_face = Some(crate::mesh::FaceKind::Lid);
+    let rendered = render_panel(&mut app);
+    assert!(rendered.contains("Selected block"), "{rendered}");
+    assert!(rendered.contains("Selected tile"), "{rendered}");
+    assert!(rendered.contains("Tile id\n5\n"), "{rendered}");
+    assert!(rendered.contains("Minimap"), "{rendered}");
+
+    app.selected_face = None;
+    let rendered = render_panel(&mut app);
+    assert!(rendered.contains("Selected block"), "{rendered}");
+    assert!(rendered.contains("Selected tile"), "{rendered}");
+    assert!(!rendered.contains("Tile id"), "{rendered}");
+    assert!(
+        !rendered.contains("Click a face in the block net"),
+        "collapsed section should not render its body: {rendered}"
+    );
+}
+
+#[test]
+fn render_mode_is_persisted_when_it_changes() {
+    let mut app = App::new(None);
+    assert_eq!(app.render_mode, app.persisted_render_mode);
+    app.render_mode = RenderMode::Tiles;
+    app.persist_render_mode_if_changed();
+    assert_eq!(app.persisted_render_mode, RenderMode::Tiles);
+    app.persist_render_mode_if_changed();
+    assert_eq!(app.persisted_render_mode, RenderMode::Tiles);
+}
+
+#[test]
 fn view_menu_and_viewport_share_zoom_reset_fit_scaling() {
     let mut app = App::new(None);
     let original_distance = app.camera.distance;
@@ -248,19 +392,32 @@ fn view_menu_and_viewport_share_zoom_reset_fit_scaling() {
 fn file_menu_contains_obj_and_gltf_export() {
     let ctx = egui::Context::default();
     let mut app = App::new(None);
-    let mut first = ctx.run_ui(egui::RawInput::default(), |ui| app.menu_bar(ui));
-    first.textures_delta.clear();
-    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.menu_bar(ui));
-    output.textures_delta.clear();
+    // The bar itself only renders the top-level labels; menu contents render
+    // when the menu is open, so the File and Export items are rendered
+    // directly.
+    let mut bar = ctx.run_ui(egui::RawInput::default(), |ui| app.menu_bar(ui));
+    bar.textures_delta.clear();
+    let mut file = ctx.run_ui(egui::RawInput::default(), |ui| app.file_menu(ui));
+    file.textures_delta.clear();
+    let mut export = ctx.run_ui(egui::RawInput::default(), |ui| app.export_menu(ui));
+    export.textures_delta.clear();
 
     let mut rendered = String::new();
-    for clipped in &output.shapes {
+    for clipped in bar.shapes.iter().chain(&file.shapes).chain(&export.shapes) {
         collect_shape_text(&clipped.shape, &mut rendered);
     }
     assert!(rendered.contains("File"), "missing File menu");
     assert!(rendered.contains("Export"), "missing Export menu");
     assert!(rendered.contains("OBJ"), "missing OBJ export");
     assert!(rendered.contains("glTF"), "missing glTF export");
+    assert!(
+        rendered.contains("Open recent map"),
+        "missing Open recent map submenu"
+    );
+    assert!(
+        rendered.contains("Open recent style"),
+        "missing Open recent style submenu"
+    );
 }
 
 #[test]
@@ -278,14 +435,18 @@ fn export_extension_is_added_without_replacing_matching_extension() {
 
 #[cfg(not(target_os = "macos"))]
 #[test]
-fn edit_menu_contains_go_to_and_map_dimensions() {
+fn edit_menu_contains_go_to_map_dimensions_and_move_selection() {
     let ctx = egui::Context::default();
     let mut app = App::new(None);
-    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.menu_bar(ui));
+    // The bar itself only renders the top-level labels; menu contents render
+    // when the menu is open, so the Edit items are rendered directly.
+    let mut bar = ctx.run_ui(egui::RawInput::default(), |ui| app.menu_bar(ui));
+    bar.textures_delta.clear();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.edit_menu(ui));
     output.textures_delta.clear();
 
     let mut rendered = String::new();
-    for clipped in &output.shapes {
+    for clipped in bar.shapes.iter().chain(&output.shapes) {
         collect_shape_text(&clipped.shape, &mut rendered);
     }
     assert!(rendered.contains("Edit"), "missing Edit menu");
@@ -294,6 +455,39 @@ fn edit_menu_contains_go_to_and_map_dimensions() {
         rendered.contains("Map dimensions"),
         "missing Map dimensions option"
     );
+    assert!(
+        rendered.contains("Move selection"),
+        "missing Move selection submenu"
+    );
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn move_selection_menu_lists_all_six_directions_with_shortcuts() {
+    let ctx = egui::Context::default();
+    let mut app = App::new(None);
+    app.selected_cell = Some([4, 5, 6]);
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        app.move_selection_menu(ui, true);
+    });
+    output.textures_delta.clear();
+
+    let mut rendered = String::new();
+    for clipped in &output.shapes {
+        collect_shape_text(&clipped.shape, &mut rendered);
+    }
+    for direction in SelectionDirection::ALL {
+        assert!(
+            rendered.contains(direction.label()),
+            "missing {} entry",
+            direction.label()
+        );
+        assert!(
+            rendered.contains(direction.shortcut()),
+            "missing shortcut for {:?}",
+            direction
+        );
+    }
 }
 
 #[test]
@@ -313,7 +507,7 @@ fn left_pane_sections_are_collapsible_and_controls_are_removed() {
     assert!(!rendered.contains("Filters"));
     assert!(!rendered.contains("X min"));
     assert!(!rendered.contains("Controls"));
-    assert!(!rendered.contains("Choose a GTA2 .GMP map; no game data is bundled."));
+    assert!(!rendered.contains("Choose a GTA2 .GMP or GTA1 .CMP map; no game data is bundled."));
 }
 
 #[test]
@@ -368,9 +562,96 @@ fn go_to_dialog_renders_x_y_z_inputs() {
     for clipped in &output.shapes {
         collect_shape_text(&clipped.shape, &mut rendered);
     }
-    for expected in ["Go to", "X pos", "Y pos", "Z pos", "Cancel"] {
+    for expected in [
+        "Go to",
+        "X pos",
+        "Y pos",
+        "Z pos",
+        "Block ID",
+        "Go to block",
+        "Cancel",
+    ] {
         assert!(rendered.contains(expected), "missing {expected}");
     }
+}
+
+#[test]
+fn go_to_block_selects_first_cell_with_that_block_id() {
+    let mut app = App::new(None);
+    let loaded = LoadedMap::from_bytes(PathBuf::from("synthetic.gmp"), &minimal_dmap_gmp())
+        .expect("minimal DMAP should parse");
+    app.loaded = Some(loaded);
+    let loaded = app.loaded.as_mut().unwrap();
+    loaded.map.blocks.push(gta2_rs::map::BlockInfo {
+        left: 1,
+        right: 2,
+        top: 3,
+        bottom: 4,
+        lid: 5,
+        arrows: 0,
+        slope_type: 1,
+    });
+    // Block id 1 at two cells: [5,7,0] and [3,2,1]. First by (y, x, z) is [3,2,1].
+    loaded.map.columns[7 * 256 + 5] = Some(gta2_rs::map::Column {
+        height: 1,
+        offset: 0,
+        block_ids: vec![1],
+    });
+    loaded.map.columns[2 * 256 + 3] = Some(gta2_rs::map::Column {
+        height: 2,
+        offset: 1,
+        block_ids: vec![1],
+    });
+
+    assert!(app.go_to_block(1));
+    assert_eq!(app.selected_cell, Some([3, 2, 1]));
+    assert_eq!(app.camera.target, [3.5, 2.5, 1.5]);
+    assert!(app.go_to_error.is_none());
+
+    assert!(!app.go_to_block(999));
+    assert_eq!(
+        app.go_to_error.as_deref(),
+        Some("No cell uses block ID 999.")
+    );
+    // Failed lookup keeps the previous selection.
+    assert_eq!(app.selected_cell, Some([3, 2, 1]));
+}
+
+#[test]
+fn go_to_block_without_a_loaded_map_reports_an_error() {
+    let mut app = App::new(None);
+    assert!(!app.go_to_block(8466));
+    assert_eq!(app.go_to_error.as_deref(), Some("Open a map first."));
+    assert!(app.selected_cell.is_none());
+}
+
+#[test]
+fn open_go_to_prefills_block_id_of_the_selected_cell() {
+    let mut app = App::new(None);
+    let loaded = LoadedMap::from_bytes(PathBuf::from("synthetic.gmp"), &minimal_dmap_gmp())
+        .expect("minimal DMAP should parse");
+    app.loaded = Some(loaded);
+    let loaded = app.loaded.as_mut().unwrap();
+    loaded.map.blocks.push(gta2_rs::map::BlockInfo {
+        left: 0,
+        right: 0,
+        top: 0,
+        bottom: 0,
+        lid: 0,
+        arrows: 0,
+        slope_type: 1,
+    });
+    loaded.map.columns[256 + 1] = Some(gta2_rs::map::Column {
+        height: 1,
+        offset: 0,
+        block_ids: vec![1],
+    });
+    app.selected_cell = Some([1, 1, 0]);
+
+    app.open_go_to();
+    assert_eq!(app.go_to_input, [1, 1, 0]);
+    assert_eq!(app.go_to_block_id, 1);
+    assert!(app.go_to_error.is_none());
 }
 
 #[test]
@@ -399,6 +680,19 @@ fn controls_dialog_lists_map_navigation_input() {
         "Scroll or pinch",
         "Arrow keys",
         "double-click",
+        "Move selection",
+        "Selection left",
+        "Selection right",
+        "Selection up",
+        "Selection down",
+        "Selection forward",
+        "Selection backward",
+        "Ctrl+Left",
+        "Ctrl+Right",
+        "Ctrl+Up",
+        "Ctrl+Down",
+        "Ctrl+Shift+Up",
+        "Ctrl+Shift+Down",
     ] {
         assert!(rendered.contains(expected), "missing {expected}");
     }
@@ -440,7 +734,133 @@ fn map_dimensions_dialog_edits_filter_extents() {
 fn loading_a_map_clears_selection() {
     let mut app = App::new(None);
     app.selected_cell = Some([1, 2, 3]);
+    app.selected_face = Some(crate::mesh::FaceKind::Lid);
     app.load_path(PathBuf::from("not-a-real-map.gmp"));
+    assert!(app.selected_cell.is_none());
+    assert!(app.selected_face.is_none());
+}
+
+#[test]
+fn move_selection_steps_all_six_directions_and_clamps_to_map_bounds() {
+    let mut app = App::new(None);
+    app.selected_cell = Some([10, 10, 3]);
+    let camera_before = app.camera;
+
+    for (direction, expected) in [
+        (SelectionDirection::Left, [9, 10, 3]),
+        (SelectionDirection::Right, [11, 10, 3]),
+        (SelectionDirection::Up, [10, 10, 4]),
+        (SelectionDirection::Down, [10, 10, 2]),
+        (SelectionDirection::Forward, [10, 9, 3]),
+        (SelectionDirection::Backward, [10, 11, 3]),
+    ] {
+        app.selected_cell = Some([10, 10, 3]);
+        app.move_selection(direction);
+        assert_eq!(app.selected_cell, Some(expected), "{direction:?}");
+        // Moving the selection must not move or zoom the camera.
+        assert_eq!(app.camera, camera_before, "{direction:?} moved the camera");
+    }
+
+    // Lower bounds: X/Y clamp at 0, Z at 0.
+    app.selected_cell = Some([0, 0, 0]);
+    for direction in [
+        SelectionDirection::Left,
+        SelectionDirection::Forward,
+        SelectionDirection::Down,
+    ] {
+        app.move_selection(direction);
+    }
+    assert_eq!(app.selected_cell, Some([0, 0, 0]));
+
+    // Upper bounds: X/Y clamp at 255, Z at 7.
+    app.selected_cell = Some([255, 255, 7]);
+    for direction in [
+        SelectionDirection::Right,
+        SelectionDirection::Backward,
+        SelectionDirection::Up,
+    ] {
+        app.move_selection(direction);
+    }
+    assert_eq!(app.selected_cell, Some([255, 255, 7]));
+}
+
+#[test]
+fn move_selection_without_a_selection_is_a_noop() {
+    let mut app = App::new(None);
+    for direction in SelectionDirection::ALL {
+        app.move_selection(direction);
+    }
+    assert!(app.selected_cell.is_none());
+}
+
+fn key_event(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+/// A modifiers update followed by the key press, like the OS delivers them.
+fn modified_key_events(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
+    vec![
+        egui::Event::ModifiersChanged(modifiers),
+        key_event(key, modifiers),
+    ]
+}
+
+fn run_selection_shortcuts(app: &mut App, events: Vec<egui::Event>) {
+    let ctx = egui::Context::default();
+    let mut raw = egui::RawInput::default();
+    raw.events.extend(events);
+    let mut output = ctx.run_pass(raw, |ctx| app.handle_selection_shortcuts(ctx));
+    output.textures_delta.clear();
+}
+
+#[test]
+fn ctrl_arrow_shortcuts_move_selection_but_plain_arrows_do_not() {
+    let ctrl = egui::Modifiers::CTRL;
+    let ctrl_shift = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
+
+    let mut app = App::new(None);
+    app.selected_cell = Some([5, 5, 3]);
+
+    run_selection_shortcuts(&mut app, modified_key_events(egui::Key::ArrowLeft, ctrl));
+    assert_eq!(app.selected_cell, Some([4, 5, 3]));
+    run_selection_shortcuts(&mut app, modified_key_events(egui::Key::ArrowRight, ctrl));
+    assert_eq!(app.selected_cell, Some([5, 5, 3]));
+    run_selection_shortcuts(&mut app, modified_key_events(egui::Key::ArrowUp, ctrl));
+    assert_eq!(app.selected_cell, Some([5, 5, 4]));
+    run_selection_shortcuts(&mut app, modified_key_events(egui::Key::ArrowDown, ctrl));
+    assert_eq!(app.selected_cell, Some([5, 5, 3]));
+    run_selection_shortcuts(
+        &mut app,
+        modified_key_events(egui::Key::ArrowUp, ctrl_shift),
+    );
+    assert_eq!(app.selected_cell, Some([5, 4, 3]));
+    run_selection_shortcuts(
+        &mut app,
+        modified_key_events(egui::Key::ArrowDown, ctrl_shift),
+    );
+    assert_eq!(app.selected_cell, Some([5, 5, 3]));
+
+    // Plain arrows pan the camera instead and leave the selection alone.
+    run_selection_shortcuts(
+        &mut app,
+        modified_key_events(egui::Key::ArrowLeft, egui::Modifiers::NONE),
+    );
+    assert_eq!(app.selected_cell, Some([5, 5, 3]));
+
+    // Shortcuts clamp at the map bounds instead of wrapping.
+    app.selected_cell = Some([0, 0, 0]);
+    run_selection_shortcuts(&mut app, modified_key_events(egui::Key::ArrowDown, ctrl));
+    assert_eq!(app.selected_cell, Some([0, 0, 0]));
+
+    // No selection: shortcuts do nothing.
+    app.selected_cell = None;
+    run_selection_shortcuts(&mut app, modified_key_events(egui::Key::ArrowUp, ctrl));
     assert!(app.selected_cell.is_none());
 }
 
@@ -588,7 +1008,8 @@ fn road_block_inspection_shows_green_and_red_arrow_directions() {
     }
     assert!(rendered.contains("Green arrows\nleft, up\n"), "{rendered}");
     assert!(rendered.contains("Red arrows\nright, down\n"), "{rendered}");
-    assert!(rendered.contains("Arrows raw\n0xA5\n"), "{rendered}");
+    assert!(rendered.contains("Ground type\n1 (road)\n"), "{rendered}");
+    assert!(!rendered.contains("Arrows raw"), "{rendered}");
 }
 
 #[test]

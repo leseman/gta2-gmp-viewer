@@ -1,6 +1,7 @@
 //! A standalone read-only viewer for GTA2 GMP map files.
 
 mod app;
+mod gta1;
 mod inventory;
 mod mesh;
 mod mesh_export;
@@ -11,6 +12,7 @@ mod ps1;
 mod ps1_style;
 mod recent;
 mod render3d;
+mod settings;
 mod style;
 mod zones;
 

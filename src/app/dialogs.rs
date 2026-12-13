@@ -5,6 +5,13 @@ use super::*;
 impl App {
     pub(super) fn open_go_to(&mut self) {
         self.go_to_input = self.selected_cell.unwrap_or([0, 0, 0]);
+        self.go_to_block_id = self
+            .loaded
+            .as_ref()
+            .zip(self.selected_cell)
+            .and_then(|(loaded, cell)| crate::render3d::cell_block_id(&loaded.map, cell))
+            .unwrap_or(0);
+        self.go_to_error = None;
         self.show_go_to = true;
     }
 
@@ -61,6 +68,7 @@ impl App {
         if filter != original {
             self.filter = filter;
             self.selected_cell = None;
+            self.selected_face = None;
             self.rendered_mesh_dirty = true;
             self.overview_dirty = true;
         }
@@ -73,6 +81,7 @@ impl App {
 
         let mut open = self.show_go_to;
         let mut submit = false;
+        let mut submit_block = false;
         let mut cancel = false;
         egui::Window::new("Go to")
             .open(&mut open)
@@ -102,6 +111,18 @@ impl App {
                         cancel = true;
                     }
                 });
+                dialog.separator();
+                dialog.small("Or jump to the first cell using a block ID:");
+                dialog.horizontal(|ui| {
+                    ui.label("Block ID");
+                    ui.add(egui::DragValue::new(&mut self.go_to_block_id).range(0..=u16::MAX));
+                    if ui.button("Go to block").clicked() {
+                        submit_block = true;
+                    }
+                });
+                if let Some(error) = &self.go_to_error {
+                    dialog.colored_label(egui::Color32::LIGHT_RED, error);
+                }
             });
 
         if cancel {
@@ -111,6 +132,12 @@ impl App {
             let cell = self.go_to_input;
             self.select_cell(cell);
             open = false;
+        }
+        if submit_block {
+            let block_id = self.go_to_block_id;
+            if self.go_to_block(block_id) {
+                open = false;
+            }
         }
         self.show_go_to = open;
     }
@@ -161,10 +188,18 @@ impl App {
                             ("Fit map", "F or double-click"),
                             ("Reset view", "R"),
                             ("Select block", "Click a rendered block"),
-                            ("Go to cell", "Edit → Go to"),
+                            ("Go to cell / block ID", "Edit → Go to"),
+                            ("Move selection", "Edit → Move selection"),
                         ] {
                             grid.label(action);
                             grid.label(input);
+                            grid.end_row();
+                        }
+                        // One row per direction: Left/Right are X, Forward/Backward
+                        // are Y, Up/Down are the Z level.
+                        for direction in SelectionDirection::ALL {
+                            grid.label(format!("Selection {}", direction.label().to_lowercase()));
+                            grid.label(direction.shortcut());
                             grid.end_row();
                         }
                     });
@@ -186,7 +221,10 @@ impl App {
                         }
                     });
                 dialog.add_space(8.0);
-                dialog.small("Keyboard shortcuts apply while the 3D view is hovered or focused.");
+                dialog.small(
+                    "Arrow keys, +/-, F and R apply while the 3D view is hovered or focused; \
+                     Ctrl+arrow keys move the selection anywhere outside text fields.",
+                );
             });
         self.show_controls = open;
     }

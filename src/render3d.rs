@@ -9,6 +9,7 @@
 
 use crate::mesh::{Bounds3, FaceKind, Mesh3D, Point3};
 use eframe::egui;
+use gta2_rs::map::GmpMap;
 
 mod map_view;
 mod math;
@@ -17,13 +18,15 @@ mod picking;
 mod solid;
 mod tiles;
 
-pub(crate) use map_view::{render_map_overview, render_map_overview_with_zones};
+pub(crate) use map_view::{render_map_overview, render_map_overview_with_zones, render_minimap};
 use math::{cross, dot, normalize, sub};
-use overlay::{draw_edge, render_axes, render_bounding_box, render_grid, render_zones};
-pub(crate) use picking::pick_cell;
+use overlay::{
+    draw_edge, render_axes, render_bounding_box, render_compass, render_grid, render_zones,
+};
 use picking::render_selection_highlight;
 #[cfg(test)]
 use picking::selection_edges;
+pub(crate) use picking::{cell_block_id, pick_cell};
 use solid::render_solid_mesh;
 use tiles::render_tiles_mesh_with_remap;
 pub(crate) use tiles::{atlas_uv, build_style_atlas};
@@ -48,7 +51,10 @@ impl Default for OrbitCamera {
         Self {
             target: [128.0, 128.0, 3.0],
             distance: 180.0,
-            yaw: std::f32::consts::PI * 1.25,
+            // Camera at the +X/+Y corner looking at the map centre, so low
+            // x/y (e.g. x:1 y:1) appears at the top of the screen: +X points
+            // screen-right, +Y screen-down, like the in-game map.
+            yaw: std::f32::consts::PI * 0.25,
             pitch: 0.85,
             fov_y: 45.0_f32.to_radians(),
         }
@@ -92,19 +98,19 @@ impl OrbitCamera {
         }
     }
 
-    /// Pan across the map plane, keeping the target's height unchanged.
+    /// Pan the camera across the map plane in cardinal map directions,
+    /// keeping the target's height unchanged. `x`/`y` are the direction the
+    /// *view* travels: positive `x` moves the camera east (+X), positive `y`
+    /// south (+Y), so the map content slides the opposite way on screen.
     ///
     /// [`Self::pan`] follows the camera's up vector, which has a vertical
-    /// component; keyboard movement uses this instead so arrow keys travel
-    /// through the map rather than lowering or raising it.
-    pub fn pan_ground(&mut self, delta: egui::Vec2) {
-        let (right, _, forward) = self.basis();
-        let right = normalize([right[0], right[1], 0.0]).unwrap_or([1.0, 0.0, 0.0]);
-        let forward = normalize([forward[0], forward[1], 0.0]).unwrap_or([0.0, 1.0, 0.0]);
+    /// component; keyboard movement uses this instead so the arrow keys
+    /// always move the view west/east/north/south — whatever the camera yaw —
+    /// rather than lowering or raising it.
+    pub fn pan_view(&mut self, x: f32, y: f32) {
         let scale = self.distance * 0.002;
-        for axis in 0..2 {
-            self.target[axis] += (-delta.x * right[axis] - delta.y * forward[axis]) * scale;
-        }
+        self.target[0] += x * scale;
+        self.target[1] += y * scale;
     }
 
     pub fn zoom(&mut self, scroll_y: f32) {
@@ -164,6 +170,26 @@ impl RenderMode {
             Self::Solid => "Solid shaded",
             Self::Tiles => "Tiles",
             Self::TopDown => "Top-down map",
+        }
+    }
+
+    /// Stable key used in the per-user settings file.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Wireframe => "wireframe",
+            Self::Solid => "solid",
+            Self::Tiles => "tiles",
+            Self::TopDown => "topdown",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Option<Self> {
+        match value {
+            "wireframe" => Some(Self::Wireframe),
+            "solid" => Some(Self::Solid),
+            "tiles" => Some(Self::Tiles),
+            "topdown" => Some(Self::TopDown),
+            _ => None,
         }
     }
 }
@@ -268,9 +294,15 @@ pub fn render_mesh_with_mode_and_selection_and_style_remapped(
         style_texture,
         tile_remap,
         &[],
+        None,
     )
 }
 
+/// `map` feeds the selection-highlight edge culling: in Solid/Tiles an edge
+/// of the selection box is only drawn when an adjacent face faces the camera
+/// and is not buried in solid material there (partial blocks only cover
+/// their sub-rect of the cell). `None` falls back to camera-facing faces
+/// only.
 #[allow(clippy::too_many_arguments)]
 pub fn render_mesh_with_mode_and_selection_and_style_remapped_and_zones(
     ui: &mut egui::Ui,
@@ -281,6 +313,7 @@ pub fn render_mesh_with_mode_and_selection_and_style_remapped_and_zones(
     style_texture: Option<egui::TextureId>,
     tile_remap: Option<&dyn Fn(u16) -> u16>,
     zones: &[ZoneOverlay],
+    map: Option<&GmpMap>,
 ) -> (egui::Response, Option<[i32; 3]>) {
     let available = ui.available_size();
     let size = egui::vec2(available.x.max(320.0), available.y.max(240.0));
@@ -329,38 +362,39 @@ pub fn render_mesh_with_mode_and_selection_and_style_remapped_and_zones(
             camera.zoom(scroll_y);
         }
 
-        // Arrow keys move the map across the ground plane. `pan_ground` keeps
-        // the camera height, so up/down travel through the map instead of
-        // lowering or raising it.
+        // Arrow keys move the view across the ground plane in cardinal map
+        // directions: left = west (-X), right = east (+X), up = north (-Y),
+        // down = south (+Y), so the map slides the opposite way on screen.
+        // `pan_view` keeps the camera height, so the movement travels
+        // through the map instead of lowering or raising it. Ctrl+arrows are
+        // excluded here: they move the block selection instead (handled at
+        // app level).
         const ARROW_STEP: f32 = 32.0;
         let (left, right, up, down, zoom_in_key, zoom_out_key, fit_key, reset_key) =
             ui.input(|input| {
+                let plain_arrows = !input.modifiers.ctrl;
                 (
-                    input.key_pressed(egui::Key::ArrowLeft),
-                    input.key_pressed(egui::Key::ArrowRight),
-                    input.key_pressed(egui::Key::ArrowUp),
-                    input.key_pressed(egui::Key::ArrowDown),
+                    plain_arrows && input.key_pressed(egui::Key::ArrowLeft),
+                    plain_arrows && input.key_pressed(egui::Key::ArrowRight),
+                    plain_arrows && input.key_pressed(egui::Key::ArrowUp),
+                    plain_arrows && input.key_pressed(egui::Key::ArrowDown),
                     input.key_pressed(egui::Key::Plus) || input.key_pressed(egui::Key::Equals),
                     input.key_pressed(egui::Key::Minus),
                     input.key_pressed(egui::Key::F),
                     input.key_pressed(egui::Key::R),
                 )
             });
-        let mut arrow_delta = egui::Vec2::ZERO;
         if left {
-            arrow_delta.x -= ARROW_STEP;
+            camera.pan_view(-ARROW_STEP, 0.0);
         }
         if right {
-            arrow_delta.x += ARROW_STEP;
+            camera.pan_view(ARROW_STEP, 0.0);
         }
         if up {
-            arrow_delta.y -= ARROW_STEP;
+            camera.pan_view(0.0, -ARROW_STEP);
         }
         if down {
-            arrow_delta.y += ARROW_STEP;
-        }
-        if arrow_delta != egui::Vec2::ZERO {
-            camera.pan_ground(arrow_delta);
+            camera.pan_view(0.0, ARROW_STEP);
         }
         if zoom_in_key {
             camera.zoom_in();
@@ -389,7 +423,6 @@ pub fn render_mesh_with_mode_and_selection_and_style_remapped_and_zones(
     };
 
     render_grid(&painter, mesh.bounds, camera, rect);
-    render_axes(&painter, mesh.bounds, camera, rect);
     render_bounding_box(&painter, mesh.bounds, camera, rect);
 
     match render_mode {
@@ -424,9 +457,11 @@ pub fn render_mesh_with_mode_and_selection_and_style_remapped_and_zones(
         RenderMode::TopDown => {}
     }
     render_zones(&painter, rect, camera, zones);
+    render_axes(&painter, camera, rect, selected_cell);
     if let Some(cell) = selected_cell {
-        render_selection_highlight(&painter, rect, camera, cell);
+        render_selection_highlight(&painter, rect, camera, cell, render_mode, map);
     }
+    render_compass(&painter, rect, camera);
 
     if mesh.edges.is_empty() {
         painter.text(

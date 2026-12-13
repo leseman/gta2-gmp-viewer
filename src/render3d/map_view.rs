@@ -35,13 +35,56 @@ pub(crate) fn render_map_overview_with_zones(
 ) -> (egui::Response, Option<[i32; 3]>) {
     let available = ui.available_size();
     let size = egui::vec2(available.x.max(320.0), available.y.max(240.0));
+    render_map_view(
+        ui,
+        overview,
+        selected_cell,
+        zones,
+        size,
+        16.0,
+        "Top-down map; click a cell to select it",
+    )
+}
+
+/// Small top-down map sized to fit the left pane, with the same surface
+/// colours and selection marker as the full top-down view.
+pub(crate) fn render_minimap(
+    ui: &mut egui::Ui,
+    overview: &MapOverview,
+    selected_cell: Option<[i32; 3]>,
+) -> (egui::Response, Option<[i32; 3]>) {
+    let width = ui.available_width().max(160.0);
+    let height = overview
+        .bounds()
+        .map(|[min_x, min_y, max_x, max_y]| {
+            let columns = (max_x - min_x + 1) as f32;
+            let rows = (max_y - min_y + 1) as f32;
+            (width * rows / columns).clamp(120.0, 260.0)
+        })
+        .unwrap_or(120.0);
+    render_map_view(
+        ui,
+        overview,
+        selected_cell,
+        &[],
+        egui::vec2(width, height),
+        8.0,
+        "Minimap; click a cell to select it",
+    )
+}
+
+fn render_map_view(
+    ui: &mut egui::Ui,
+    overview: &MapOverview,
+    selected_cell: Option<[i32; 3]>,
+    zones: &[ZoneOverlay],
+    size: egui::Vec2,
+    padding: f32,
+    widget_label: &str,
+) -> (egui::Response, Option<[i32; 3]>) {
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Image,
-            response.enabled(),
-            "Top-down map; click a cell to select it",
-        )
+        egui::WidgetInfo::labeled(egui::Role::Image, response.enabled(), widget_label)
     });
     let painter = ui.painter_at(rect);
 
@@ -66,7 +109,7 @@ pub(crate) fn render_map_overview_with_zones(
 
     let columns = (max_x - min_x + 1) as f32;
     let rows = (max_y - min_y + 1) as f32;
-    let inner = rect.shrink(16.0);
+    let inner = rect.shrink(padding);
     let cell_size = (inner.width() / columns)
         .min(inner.height() / rows)
         .max(0.5);
@@ -137,12 +180,24 @@ pub(crate) fn render_map_overview_with_zones(
 
     if let Some([x, y, _]) = selected_cell {
         if (min_x..=max_x).contains(&x) && (min_y..=max_y).contains(&y) {
-            painter.rect_stroke(
-                cell_rect(x, y),
+            const SELECTED: egui::Color32 = egui::Color32::from_rgb(255, 225, 85);
+            let highlight = cell_rect(x, y);
+            painter.rect_filled(
+                highlight,
                 0.0,
-                egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 225, 85)),
+                egui::Color32::from_rgba_unmultiplied(255, 225, 85, 70),
+            );
+            painter.rect_stroke(
+                highlight,
+                0.0,
+                egui::Stroke::new(2.0, SELECTED),
                 egui::StrokeKind::Inside,
             );
+            // On large maps one cell is narrower than a pixel, so a fixed-size
+            // mark keeps the selection visible in the minimap.
+            if cell_size < 6.0 {
+                painter.circle_stroke(highlight.center(), 4.0, egui::Stroke::new(2.0, SELECTED));
+            }
         }
     }
 
@@ -224,5 +279,47 @@ mod tests {
         });
         output.textures_delta.clear();
         assert!(!output.shapes.is_empty());
+    }
+
+    #[test]
+    fn minimap_renders_and_marks_the_selected_cell() {
+        let overview = MapOverview {
+            cells: vec![
+                OverviewCell {
+                    cell: [0, 0, 0],
+                    surface: MapSurface::Road,
+                },
+                OverviewCell {
+                    cell: [1, 0, 0],
+                    surface: MapSurface::Field,
+                },
+            ],
+        };
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.set_width(240.0);
+            render_minimap(ui, &overview, Some([1, 0, 0]));
+        });
+        output.textures_delta.clear();
+
+        fn collect_strokes(shape: &egui::Shape, strokes: &mut Vec<egui::Stroke>) {
+            match shape {
+                egui::Shape::Rect(rect) => strokes.push(rect.stroke),
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        collect_strokes(shape, strokes);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let mut strokes = Vec::new();
+        for clipped in &output.shapes {
+            collect_strokes(&clipped.shape, &mut strokes);
+        }
+        assert!(strokes.iter().any(|stroke| {
+            stroke.color == egui::Color32::from_rgb(255, 225, 85) && stroke.width >= 2.0
+        }));
     }
 }

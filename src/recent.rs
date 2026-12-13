@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 pub const RECENT_LIMIT: usize = 3;
 const RECENT_KEY_FILE: &str = "recent-maps.txt";
-const APP_DIRECTORY: &str = "GTA2 GMP Viewer";
+const RECENT_STYLES_KEY_FILE: &str = "recent-styles.txt";
+pub(crate) const APP_DIRECTORY: &str = "GTA2 GMP Viewer";
 
 /// Location of the small per-user recent-maps file, when a home/config
 /// directory can be found.
@@ -13,7 +14,13 @@ pub fn recent_file_path() -> Option<PathBuf> {
     Some(root.join(APP_DIRECTORY).join(RECENT_KEY_FILE))
 }
 
-fn config_root() -> Option<PathBuf> {
+/// Location of the per-user recent-styles file.
+pub fn recent_styles_file_path() -> Option<PathBuf> {
+    let root = config_root()?;
+    Some(root.join(APP_DIRECTORY).join(RECENT_STYLES_KEY_FILE))
+}
+
+pub(crate) fn config_root() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         let home = std::env::var_os("HOME")?;
@@ -46,13 +53,27 @@ fn config_root() -> Option<PathBuf> {
 }
 
 pub fn load_recent() -> Vec<PathBuf> {
-    recent_file_path()
-        .map(|path| load_recent_from(&path))
-        .unwrap_or_default()
+    load_from(recent_file_path())
 }
 
 pub fn save_recent(recent: &[PathBuf]) {
-    if let Some(path) = recent_file_path() {
+    save_to(recent_file_path(), recent);
+}
+
+pub fn load_recent_styles() -> Vec<PathBuf> {
+    load_from(recent_styles_file_path())
+}
+
+pub fn save_recent_styles(recent: &[PathBuf]) {
+    save_to(recent_styles_file_path(), recent);
+}
+
+fn load_from(path: Option<PathBuf>) -> Vec<PathBuf> {
+    path.map(|path| load_recent_from(&path)).unwrap_or_default()
+}
+
+fn save_to(path: Option<PathBuf>, recent: &[PathBuf]) {
+    if let Some(path) = path {
         let _ = save_recent_to(&path, recent);
     }
 }

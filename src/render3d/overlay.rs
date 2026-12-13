@@ -44,35 +44,57 @@ pub(super) fn render_grid(
     }
 }
 
+/// Compact world XYZ tripod at the selected block's centre. Nothing is drawn
+/// without a selection: a tripod parked at the map centre reads as stray lines
+/// running through the geometry, and the corner compass already answers which
+/// way the map faces.
 pub(super) fn render_axes(
     painter: &egui::Painter,
-    bounds: Option<Bounds3>,
     camera: &OrbitCamera,
     rect: egui::Rect,
+    selected_cell: Option<[i32; 3]>,
 ) {
-    let origin = bounds.map(Bounds3::center).unwrap_or([0.0; 3]);
-    let length = bounds.map(|b| b.radius() * 0.35).unwrap_or(8.0).max(4.0);
-    let axes = [
-        (
-            [origin[0] + length, origin[1], origin[2]],
-            egui::Color32::from_rgb(230, 90, 90),
-        ),
-        (
-            [origin[0], origin[1] + length, origin[2]],
-            egui::Color32::from_rgb(100, 220, 110),
-        ),
-        (
-            [origin[0], origin[1], origin[2] + length],
-            egui::Color32::from_rgb(100, 150, 245),
-        ),
+    let Some(cell) = selected_cell else { return };
+    let origin = [
+        cell[0] as f32 + 0.5,
+        cell[1] as f32 + 0.5,
+        cell[2] as f32 + 0.5,
     ];
-    for (end, color) in axes {
-        draw_edge(
-            painter,
-            rect,
-            camera,
-            [origin, end],
-            egui::Stroke::new(1.2, color),
+    let Some(origin_screen) = project_point(origin, camera, rect).map(|point| point.screen) else {
+        return;
+    };
+
+    // Keep a roughly constant apparent size (about 50 px at the default FOV)
+    // so the tripod marks the selection instead of spanning the whole map.
+    let length = (camera.distance * 0.05).clamp(0.25, 20.0);
+    let axes = [
+        ([1.0, 0.0, 0.0], "X", egui::Color32::from_rgb(230, 90, 90)),
+        ([0.0, 1.0, 0.0], "Y", egui::Color32::from_rgb(100, 220, 110)),
+        ([0.0, 0.0, 1.0], "Z", egui::Color32::from_rgb(100, 150, 245)),
+    ];
+
+    painter.circle_filled(origin_screen, 2.5, egui::Color32::from_rgb(220, 230, 240));
+    for (direction, label, color) in axes {
+        let end = [
+            origin[0] + direction[0] * length,
+            origin[1] + direction[1] * length,
+            origin[2] + direction[2] * length,
+        ];
+        let Some(end_screen) = project_point(end, camera, rect).map(|point| point.screen) else {
+            continue;
+        };
+        let screen_axis = end_screen - origin_screen;
+        if screen_axis.length_sq() < 4.0 {
+            continue; // points at the camera; no useful direction on screen
+        }
+        painter.line_segment([origin_screen, end_screen], egui::Stroke::new(2.0, color));
+        painter.circle_filled(end_screen, 3.0, color);
+        painter.text(
+            end_screen + screen_axis.normalized() * 9.0,
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::FontId::proportional(12.0),
+            color,
         );
     }
 }
@@ -114,6 +136,68 @@ pub(super) fn render_bounding_box(
     for (a, b) in edges {
         draw_edge(painter, rect, camera, [corners[a], corners[b]], stroke);
     }
+}
+
+/// Compact cardinal compass in the top-right corner of the viewport. North is
+/// world `-Y`; the dial follows the camera's yaw. A Blender-style XYZ gizmo is
+/// not useful in a read-only viewer, but a north reference still is while
+/// orbiting.
+pub(super) fn render_compass(painter: &egui::Painter, rect: egui::Rect, camera: &OrbitCamera) {
+    const RADIUS: f32 = 26.0;
+    const MARGIN: f32 = 20.0;
+    let center = rect.right_top() + egui::vec2(-(RADIUS + MARGIN), RADIUS + MARGIN);
+
+    painter.circle_filled(
+        center,
+        RADIUS + 14.0,
+        egui::Color32::from_rgba_unmultiplied(24, 27, 33, 200),
+    );
+    painter.circle_stroke(
+        center,
+        RADIUS + 14.0,
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(55, 61, 72)),
+    );
+
+    let directions = [
+        ([0.0, -1.0, 0.0], "N", true),
+        ([1.0, 0.0, 0.0], "E", false),
+        ([0.0, 1.0, 0.0], "S", false),
+        ([-1.0, 0.0, 0.0], "W", false),
+    ];
+    let north_colour = egui::Color32::from_rgb(255, 196, 87);
+    let other_colour = egui::Color32::from_rgb(140, 152, 168);
+    for (direction, label, is_north) in directions {
+        let screen = compass_screen_direction(direction, camera.yaw);
+        let colour = if is_north { north_colour } else { other_colour };
+        let end = center + screen * RADIUS;
+        painter.line_segment(
+            [center, end],
+            egui::Stroke::new(if is_north { 2.0 } else { 1.2 }, colour),
+        );
+        painter.text(
+            end + screen * 7.0,
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::FontId::proportional(if is_north { 12.0 } else { 10.0 }),
+            colour,
+        );
+    }
+    painter.circle_filled(center, 2.0, egui::Color32::from_rgb(220, 230, 240));
+}
+
+/// Map cardinal directions in screen space for the current camera yaw.
+///
+/// This uses a top-down frame (`x` east, `y` south) rather than a full camera
+/// projection, so the dial stays readable at low pitch instead of collapsing
+/// into a flat line. At yaw 0, north points screen-right and east points
+/// screen-down; both rotate as the camera orbits.
+pub(super) fn compass_screen_direction(direction: Point3, yaw: f32) -> egui::Vec2 {
+    let (sin, cos) = yaw.sin_cos();
+    egui::vec2(
+        direction[0] * sin - direction[1] * cos,
+        direction[0] * cos + direction[1] * sin,
+    )
+    .normalized()
 }
 
 pub(super) fn draw_edge(

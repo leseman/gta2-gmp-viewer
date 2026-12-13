@@ -98,7 +98,10 @@ in-game **drawn mesh**, not every hypothetical face. In particular:
 - No rendering `ZONE`, `MOBJ`, `LGHT`, `ANIM`, `PSXM`, `RGEN`, `EDIT`, or
   `UMAP`. These can be listed in the chunk inventory; rendering can follow.
 - PlayStation 1 GMP `CMAP` is supported separately; see Phase 4.
-- No GTA1, GTA London, or other non-PC variants unless separately requested.
+- No GTA1, GTA London, or other non-PC variants in iteration 1. The GTA1
+  `.CMP` parser spike (phase 0) is implemented in `src/gta1/cmp.rs`; map
+  conversion and viewer integration remain future work in
+  [PLAN-GTA1-CMP.md](PLAN-GTA1-CMP.md).
 - No dependency on `Documents/GTA2/gta2_map_editor`, Windows DLLs, Wine,
   running `gta2.exe`, or a GTA2 `.STY` install.
 - No network access, bundled copyrighted data, or generated game assets in the
@@ -124,8 +127,15 @@ GMP viewer/
 ├── .gitignore
 └── src/
     ├── main.rs             # args, native window, app construction
-    ├── app.rs              # egui UI, loading, state, controls
+    ├── app.rs              # app state, selection, animation, eframe glue
     ├── app/
+    │   ├── dialogs.rs      # Go to, dimensions, controls dialogs
+    │   ├── files.rs        # open/close, recents, styles, export
+    │   ├── inspect.rs      # selected-cell and tile inspection
+    │   ├── loaded.rs       # map loading and LoadedMap
+    │   ├── map_info.rs     # Map Info window
+    │   ├── menu.rs         # menu bar and native-menu dispatch
+    │   ├── panels.rs       # left inspection pane and viewport
     │   └── tests.rs        # optional UI smoke tests
     ├── mesh.rs             # renderer-independent Mesh3D extraction
     ├── mesh/
@@ -806,7 +816,7 @@ facts unless tied to a known local fixture.
       zones/objects/lights/animation counts, and errors.
 - [x] `cargo fmt`, `cargo check`, `cargo test`, `cargo clippy`.
 - [x] Verify synthetic maps and local `wil`, `ste`, `bil`, `mp1-comp` data.
-- [ ] Run empty app interactively.
+- [x] Run empty app interactively.
 
 ### Phase 1 — simple full-block mesh and orbit viewer
 
@@ -839,7 +849,6 @@ facts unless tied to a known local fixture.
 - [x] Compare against GTA2-RE renderer tests and real city maps.
 - [x] Real `wil`, `ste`, `bil`, `wil-multi`, `bil-multi`, `mp1-comp`,
       `mp2-comp`, `mp5-comp`, and reload checks.
-- [ ] Slope-kind colouring (face-side colouring is already available).
 
 ### Phase 3 — usable viewer polish (still no editing)
 
@@ -893,6 +902,9 @@ facts unless tied to a known local fixture.
 - Renderer-agnostic GTA2-RE `mesh3d` extraction.
 - CMAP/DMAP writing, hidden-surface reconstruction, map editing, legacy
   Windows-editor interoperability; **not implied by read-only mesh viewing**.
+- GTA1 `.CMP` geometry support (phase 1) is implemented; `.G24` styles follow.
+  implemented; conversion and viewer integration remain future work. See
+  [PLAN-GTA1-CMP.md](PLAN-GTA1-CMP.md) for the full plan.
 
 ## 9. Acceptance criteria for iteration 1
 
