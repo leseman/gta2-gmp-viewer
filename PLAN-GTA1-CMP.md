@@ -620,9 +620,10 @@ untouched.
 - [x] Run the full fmt/clippy/test/release ritual (see §10).
 
 ### Phase 2 — metadata and zones
-- [x] Nav data → `GmpZone` overlay (displayed in map info panel).
+- [x] Nav data → `GmpZone` overlay (shown in Zones menu + 3D/overview).
 - [x] Map info: style/sample numbers, object/car counts, route counts,
       section sizes, "GTA1 CMP" label.
+- [x] Zones menu filters by format: GTA1 shows only Navigation zones.
 - [ ] Optional: route/spawn/object markers in overview.
 
 ### Phase 3 — G24 tiles
