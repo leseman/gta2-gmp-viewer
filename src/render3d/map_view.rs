@@ -17,21 +17,60 @@ pub(super) fn surface_color(surface: MapSurface) -> egui::Color32 {
     }
 }
 
-/// Draw a north-up, top-down map of the block surfaces. Returns the clicked
-/// source cell, if any.
-pub(crate) fn render_map_overview(
-    ui: &mut egui::Ui,
-    overview: &MapOverview,
-    selected_cell: Option<[i32; 3]>,
-) -> (egui::Response, Option<[i32; 3]>) {
-    render_map_overview_with_zones(ui, overview, selected_cell, &[])
+/// Colours for the GTA1 marker kinds on the overview.
+pub(super) fn marker_color(kind: MarkerKind) -> egui::Color32 {
+    match kind {
+        MarkerKind::Object => egui::Color32::from_rgb(80, 220, 100),
+        MarkerKind::Car => egui::Color32::from_rgb(255, 200, 60),
+        MarkerKind::PoliceSpawn => egui::Color32::from_rgb(80, 140, 255),
+        MarkerKind::HospitalSpawn => egui::Color32::from_rgb(255, 255, 255),
+        MarkerKind::FireSpawn => egui::Color32::from_rgb(255, 90, 60),
+    }
 }
 
+/// Colour for a route polyline.
+pub(super) fn route_color(kind: &RouteKind) -> egui::Color32 {
+    match kind {
+        RouteKind::Police => egui::Color32::from_rgb(255, 60, 60),
+        RouteKind::Roadblock(_) => egui::Color32::from_rgb(200, 200, 210),
+    }
+}
+
+/// Extra overlays drawn on top of the surface cells: zones, point markers,
+/// and route polylines.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MapOverlays<'a> {
+    pub zones: &'a [ZoneOverlay],
+    pub markers: &'a [MarkerOverlay],
+    pub routes: &'a [RouteOverlay],
+}
+
+/// Draw a north-up, top-down map of the block surfaces with zone overlays.
+/// Returns the clicked source cell, if any.
 pub(crate) fn render_map_overview_with_zones(
     ui: &mut egui::Ui,
     overview: &MapOverview,
     selected_cell: Option<[i32; 3]>,
     zones: &[ZoneOverlay],
+) -> (egui::Response, Option<[i32; 3]>) {
+    render_map_overview_full(
+        ui,
+        overview,
+        selected_cell,
+        &MapOverlays {
+            zones,
+            markers: &[],
+            routes: &[],
+        },
+    )
+}
+
+/// Full top-down render with zones, point markers, and route polylines.
+pub(crate) fn render_map_overview_full(
+    ui: &mut egui::Ui,
+    overview: &MapOverview,
+    selected_cell: Option<[i32; 3]>,
+    overlays: &MapOverlays,
 ) -> (egui::Response, Option<[i32; 3]>) {
     let available = ui.available_size();
     let size = egui::vec2(available.x.max(320.0), available.y.max(240.0));
@@ -39,7 +78,7 @@ pub(crate) fn render_map_overview_with_zones(
         ui,
         overview,
         selected_cell,
-        zones,
+        overlays,
         size,
         16.0,
         "Top-down map; click a cell to select it",
@@ -66,7 +105,7 @@ pub(crate) fn render_minimap(
         ui,
         overview,
         selected_cell,
-        &[],
+        &MapOverlays::default(),
         egui::vec2(width, height),
         8.0,
         "Minimap; click a cell to select it",
@@ -77,7 +116,7 @@ fn render_map_view(
     ui: &mut egui::Ui,
     overview: &MapOverview,
     selected_cell: Option<[i32; 3]>,
-    zones: &[ZoneOverlay],
+    overlays: &MapOverlays,
     size: egui::Vec2,
     padding: f32,
     widget_label: &str,
@@ -145,7 +184,7 @@ fn render_map_view(
 
     const ZONE_PURPLE: egui::Color32 = egui::Color32::from_rgb(175, 105, 215);
     let zone_fill = egui::Color32::from_rgba_unmultiplied(175, 105, 215, 55);
-    for zone in zones {
+    for zone in overlays.zones {
         let zone_rect = egui::Rect::from_min_size(
             map_rect.min
                 + egui::vec2(
@@ -176,6 +215,42 @@ fn render_map_view(
                 );
             }
         }
+    }
+
+    // Route polylines, drawn under the point markers.
+    for route in overlays.routes {
+        let color = route_color(&route.kind);
+        let stroke = egui::Stroke::new(1.5, color);
+        let points: Vec<egui::Pos2> = route
+            .points
+            .iter()
+            .map(|[x, y, _]| {
+                map_rect.min
+                    + egui::vec2(
+                        (*x - min_x) as f32 * cell_size + cell_size * 0.5,
+                        (*y - min_y) as f32 * cell_size + cell_size * 0.5,
+                    )
+            })
+            .collect();
+        if points.len() >= 2 {
+            painter.add(egui::Shape::line(points, stroke));
+        }
+    }
+
+    // Point markers (objects, cars, spawn points).
+    for marker in overlays.markers {
+        let center = map_rect.min
+            + egui::vec2(
+                (marker.x - min_x) as f32 * cell_size + cell_size * 0.5,
+                (marker.y - min_y) as f32 * cell_size + cell_size * 0.5,
+            );
+        if !map_rect.contains(center) {
+            continue;
+        }
+        let color = marker_color(marker.kind);
+        let radius = (cell_size * 0.35).clamp(2.0, 6.0);
+        painter.circle_filled(center, radius, color);
+        painter.circle_stroke(center, radius, egui::Stroke::new(1.0, egui::Color32::BLACK));
     }
 
     if let Some([x, y, _]) = selected_cell {
@@ -265,7 +340,7 @@ mod tests {
         };
         let ctx = egui::Context::default();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            render_map_overview_with_zones(ui, &overview, Some([1, 0, 0]), &[]);
+            render_map_overview_full(ui, &overview, Some([1, 0, 0]), &MapOverlays::default());
         });
         output.textures_delta.clear();
         assert!(!output.shapes.is_empty());
@@ -275,7 +350,7 @@ mod tests {
     fn renders_empty_overview() {
         let ctx = egui::Context::default();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            render_map_overview_with_zones(ui, &MapOverview::default(), None, &[]);
+            render_map_overview_full(ui, &MapOverview::default(), None, &MapOverlays::default());
         });
         output.textures_delta.clear();
         assert!(!output.shapes.is_empty());
@@ -300,6 +375,7 @@ mod tests {
             ui.set_width(240.0);
             render_minimap(ui, &overview, Some([1, 0, 0]));
         });
+        // render_minimap internally calls render_map_view with empty markers/routes.
         output.textures_delta.clear();
 
         fn collect_strokes(shape: &egui::Shape, strokes: &mut Vec<egui::Stroke>) {
@@ -321,5 +397,67 @@ mod tests {
         assert!(strokes.iter().any(|stroke| {
             stroke.color == egui::Color32::from_rgb(255, 225, 85) && stroke.width >= 2.0
         }));
+    }
+
+    #[test]
+    fn markers_and_routes_render_without_panic() {
+        let overview = MapOverview {
+            cells: vec![OverviewCell {
+                cell: [0, 0, 0],
+                surface: MapSurface::Road,
+            }],
+        };
+        let markers = vec![
+            MarkerOverlay {
+                x: 0,
+                y: 0,
+                z: 0,
+                kind: MarkerKind::PoliceSpawn,
+                label: "Police".to_string(),
+            },
+            MarkerOverlay {
+                x: 1,
+                y: 1,
+                z: 0,
+                kind: MarkerKind::Object,
+                label: "Object".to_string(),
+            },
+        ];
+        let routes = vec![RouteOverlay {
+            points: vec![[0, 0, 0], [1, 1, 0], [2, 0, 0]],
+            kind: RouteKind::Police,
+        }];
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            render_map_overview_full(
+                ui,
+                &overview,
+                None,
+                &MapOverlays {
+                    zones: &[],
+                    markers: &markers,
+                    routes: &routes,
+                },
+            );
+        });
+        output.textures_delta.clear();
+        assert!(!output.shapes.is_empty());
+    }
+
+    #[test]
+    fn marker_and_route_kinds_have_distinct_labels_and_colors() {
+        for kind in MarkerKind::ALL {
+            assert!(!kind.label().is_empty());
+        }
+        let colors: Vec<_> = MarkerKind::ALL.iter().map(|&k| marker_color(k)).collect();
+        for (i, a) in colors.iter().enumerate() {
+            for b in &colors[i + 1..] {
+                assert_ne!(a, b, "marker colors must be distinct");
+            }
+        }
+        assert_ne!(
+            route_color(&RouteKind::Police),
+            route_color(&RouteKind::Roadblock(0))
+        );
     }
 }

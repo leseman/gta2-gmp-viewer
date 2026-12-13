@@ -17,6 +17,7 @@ struct Fixture {
     base: Vec<u32>,
     object_pos: Vec<u8>,
     route: Vec<u8>,
+    location: Vec<u8>,
     nav_data: Vec<u8>,
 }
 
@@ -33,6 +34,7 @@ impl Fixture {
             base: vec![0; MAP_CELLS],
             object_pos: Vec::new(),
             route: Vec::new(),
+            location: vec![0; 108],
             nav_data: Vec::new(),
         }
     }
@@ -92,7 +94,12 @@ impl Fixture {
         }
         data.extend_from_slice(&self.object_pos);
         data.extend_from_slice(&self.route);
-        data.extend_from_slice(&[0; 108]);
+        assert_eq!(
+            self.location.len(),
+            108,
+            "fixture location must be 108 bytes"
+        );
+        data.extend_from_slice(&self.location);
         data.extend_from_slice(&self.nav_data);
         data
     }
@@ -349,6 +356,96 @@ fn conversion_keeps_tile_ids_below_the_viewer_limit() {
 }
 
 #[test]
+fn objects_routes_and_locations_parse_from_sections() {
+    let mut fixture = Fixture::new();
+
+    // One object record: x=10, y=20, z=3, type=5, remap=0 (map object)
+    let mut obj = Vec::new();
+    obj.extend_from_slice(&10_u16.to_le_bytes());
+    obj.extend_from_slice(&20_u16.to_le_bytes());
+    obj.extend_from_slice(&3_u16.to_le_bytes());
+    obj.push(5); // type
+    obj.push(0); // remap (< 128 = map object)
+    obj.extend_from_slice(&0_u16.to_le_bytes()); // rotation
+    obj.extend_from_slice(&0_u16.to_le_bytes()); // pitch
+    obj.extend_from_slice(&0_u16.to_le_bytes()); // roll
+                                                 // One car record: x=30, y=40, z=1, type=2, remap=130 (>= 128 = car)
+    obj.extend_from_slice(&30_u16.to_le_bytes());
+    obj.extend_from_slice(&40_u16.to_le_bytes());
+    obj.extend_from_slice(&1_u16.to_le_bytes());
+    obj.push(2);
+    obj.push(130);
+    obj.extend_from_slice(&0_u16.to_le_bytes());
+    obj.extend_from_slice(&0_u16.to_le_bytes());
+    obj.extend_from_slice(&0_u16.to_le_bytes());
+    fixture.object_pos = obj;
+
+    // One route: 3 vertices, type 255 (police)
+    let mut route = vec![3, 255, 10, 20, 0, 11, 20, 0, 12, 21, 0];
+    // One roadblock route: 2 vertices, type 7
+    route.extend_from_slice(&[2, 7, 50, 60, 1, 51, 61, 1]);
+    fixture.route = route;
+
+    // Location: 108 bytes. Police at (1,2,3), hospital at (4,5,6), fire at (7,8,9)
+    let mut location = vec![0u8; 108];
+    // Group 0 (police), record 0: bytes 0..3
+    location[0] = 1;
+    location[1] = 2;
+    location[2] = 3;
+    // Group 1 (hospital), record 0: bytes 18..21
+    location[18] = 4;
+    location[19] = 5;
+    location[20] = 6;
+    // Group 4 (fire), record 0: bytes 72..75
+    location[72] = 7;
+    location[73] = 8;
+    location[74] = 9;
+
+    fixture.location = location;
+    let data = fixture.bytes();
+    let parsed = super::parse(&data).unwrap();
+
+    assert_eq!(parsed.objects.len(), 2);
+    assert!(!parsed.objects[0].is_car());
+    assert!(parsed.objects[1].is_car());
+    assert_eq!(parsed.objects[0].x, 10);
+    assert_eq!(parsed.objects[1].remap, 130);
+    assert_eq!(parsed.object_count(), 1);
+    assert_eq!(parsed.car_count(), 1);
+
+    assert_eq!(parsed.routes.len(), 2);
+    assert!(parsed.routes[0].is_police());
+    assert_eq!(parsed.routes[0].vertices.len(), 3);
+    assert_eq!(parsed.routes[0].vertices[0], [10, 20, 0]);
+    assert!(!parsed.routes[1].is_police());
+    assert_eq!(parsed.routes[1].route_type, 7);
+    assert_eq!(parsed.routes[1].vertices.len(), 2);
+
+    assert_eq!(parsed.locations.police, vec![[1, 2, 3]]);
+    assert_eq!(parsed.locations.hospital, vec![[4, 5, 6]]);
+    assert_eq!(parsed.locations.fire, vec![[7, 8, 9]]);
+}
+
+#[test]
+fn route_with_invalid_vertex_count_is_rejected() {
+    let mut fixture = Fixture::new();
+    fixture.route = vec![0, 1, 10, 20, 0]; // num_vertices = 0
+    let data = fixture.bytes();
+    let result = super::parse(&data);
+    assert!(result.is_err());
+    assert!(result.unwrap_err().contains("vertex count"));
+}
+
+#[test]
+fn truncated_route_is_rejected() {
+    let mut fixture = Fixture::new();
+    fixture.route = vec![5, 1, 10, 20]; // claims 5 vertices but only 2 bytes of data
+    let data = fixture.bytes();
+    let result = super::parse(&data);
+    assert!(result.is_err());
+}
+
+#[test]
 fn nav_sectors_convert_to_navigation_zones() {
     let mut fixture = Fixture::new();
     // One nav record: x=10, y=20, w=30, h=40, sam=5, name="Downtown"
@@ -414,6 +511,9 @@ fn local_gta1_maps_parse_when_test_data_is_set() {
         let converted = convert(&Gta1Map {
             cmp: map,
             nav_sectors: Vec::new(),
+            objects: Vec::new(),
+            routes: Vec::new(),
+            locations: Default::default(),
         })
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         assert!(

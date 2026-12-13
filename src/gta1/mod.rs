@@ -26,11 +26,27 @@ pub struct Gta1Map {
     pub cmp: cmp::CmpMap,
     /// Raw nav sectors parsed from nav_data (phase 2).
     pub nav_sectors: Vec<cmp::NavSector>,
+    /// Object and parked-car positions from object_pos.
+    pub objects: Vec<cmp::CmpObject>,
+    /// Routes from the route section.
+    pub routes: Vec<cmp::CmpRoute>,
+    /// Spawn locations (police, hospital, fire) from the location section.
+    pub locations: cmp::CmpLocations,
 }
 
 impl Gta1Map {
     pub fn header(&self) -> &cmp::CmpHeader {
         &self.cmp.header
+    }
+
+    /// Number of map objects (non-car entries in object_pos).
+    pub fn object_count(&self) -> usize {
+        self.objects.iter().filter(|o| !o.is_car()).count()
+    }
+
+    /// Number of parked cars (remap >= 128 in object_pos).
+    pub fn car_count(&self) -> usize {
+        self.objects.iter().filter(|o| o.is_car()).count()
     }
 }
 
@@ -43,7 +59,16 @@ pub fn is_cmp(data: &[u8]) -> bool {
 pub fn parse(data: &[u8]) -> Result<Gta1Map, String> {
     let cmp = cmp::parse(data)?;
     let nav_sectors = cmp.nav_sectors(data)?;
-    Ok(Gta1Map { cmp, nav_sectors })
+    let objects = cmp.objects(data)?;
+    let routes = cmp.routes(data)?;
+    let locations = cmp.locations(data)?;
+    Ok(Gta1Map {
+        cmp,
+        nav_sectors,
+        objects,
+        routes,
+        locations,
+    })
 }
 
 /// Convert a parsed map into the viewer's synthetic GTA2 map.

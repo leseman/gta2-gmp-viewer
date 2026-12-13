@@ -175,6 +175,58 @@ pub struct NavSector {
     pub name: String,
 }
 
+/// One 14-byte record from the object_pos section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmpObject {
+    pub x: u16,
+    pub y: u16,
+    pub z: u16,
+    /// Object type index; for parked cars this indexes `car_info`.
+    pub object_type: u8,
+    /// Remap/palette index; `>= 128` marks a parked car.
+    pub remap: u8,
+    pub rotation: u16,
+    pub pitch: u16,
+    pub roll: u16,
+}
+
+impl CmpObject {
+    /// Whether this record is a parked car rather than a map object.
+    pub fn is_car(&self) -> bool {
+        self.remap >= 128
+    }
+}
+
+/// One route from the route section: a polyline of tile coordinates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CmpRoute {
+    /// `255` for a police route, otherwise a roadblock route number.
+    pub route_type: u8,
+    /// Vertex positions in tile coordinates `(x, y, z)`.
+    pub vertices: Vec<[u8; 3]>,
+}
+
+impl CmpRoute {
+    pub fn is_police(&self) -> bool {
+        self.route_type == 255
+    }
+}
+
+/// Spawn locations from the 108-byte location section.
+///
+/// The section holds 6 groups of 6 records each `(x, y, z)`. Only groups
+/// 0 (police), 1 (hospital), and 4 (fire) are used; `(0, 0, 0)` means unused.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CmpLocations {
+    pub police: Vec<[u8; 3]>,
+    pub hospital: Vec<[u8; 3]>,
+    pub fire: Vec<[u8; 3]>,
+}
+
+const LOCATION_GROUPS: usize = 6;
+const LOCATION_GROUP_SIZE: usize = 6;
+const LOCATION_RECORD_SIZE: usize = 3;
+
 impl CmpMap {
     /// Number of cells that point at a column.
     pub fn occupied_cells(&self) -> usize {
@@ -193,6 +245,24 @@ impl CmpMap {
     pub fn nav_sectors(&self, data: &[u8]) -> Result<Vec<NavSector>, String> {
         let nav_bytes = &data[self.sections.nav_data.clone()];
         parse_nav_sectors(nav_bytes)
+    }
+
+    /// Parse object_pos records from the file.
+    pub fn objects(&self, data: &[u8]) -> Result<Vec<CmpObject>, String> {
+        let bytes = &data[self.sections.object_pos.clone()];
+        parse_objects(bytes)
+    }
+
+    /// Parse route records from the file.
+    pub fn routes(&self, data: &[u8]) -> Result<Vec<CmpRoute>, String> {
+        let bytes = &data[self.sections.route.clone()];
+        parse_routes(bytes)
+    }
+
+    /// Parse the fixed-size location (spawn point) section.
+    pub fn locations(&self, data: &[u8]) -> Result<CmpLocations, String> {
+        let bytes = &data[self.sections.location.clone()];
+        parse_locations(bytes)
     }
 }
 
@@ -415,4 +485,85 @@ fn parse_nav_sectors(bytes: &[u8]) -> Result<Vec<NavSector>, String> {
         });
     }
     Ok(sectors)
+}
+
+fn parse_objects(bytes: &[u8]) -> Result<Vec<CmpObject>, String> {
+    let mut objects = Vec::with_capacity(bytes.len() / OBJECT_RECORD_SIZE);
+    for chunk in bytes.as_chunks::<OBJECT_RECORD_SIZE>().0 {
+        objects.push(CmpObject {
+            x: u16::from_le_bytes([chunk[0], chunk[1]]),
+            y: u16::from_le_bytes([chunk[2], chunk[3]]),
+            z: u16::from_le_bytes([chunk[4], chunk[5]]),
+            object_type: chunk[6],
+            remap: chunk[7],
+            rotation: u16::from_le_bytes([chunk[8], chunk[9]]),
+            pitch: u16::from_le_bytes([chunk[10], chunk[11]]),
+            roll: u16::from_le_bytes([chunk[12], chunk[13]]),
+        });
+    }
+    Ok(objects)
+}
+
+fn parse_routes(bytes: &[u8]) -> Result<Vec<CmpRoute>, String> {
+    let mut routes = Vec::new();
+    let mut pos = 0;
+    while pos < bytes.len() {
+        let num_vertices = usize::from(bytes[pos]);
+        if !(1..=50).contains(&num_vertices) {
+            return Err(format!(
+                "GTA1 CMP route at byte {pos} has invalid vertex count {num_vertices}; expected 1..=50"
+            ));
+        }
+        let header_end = pos + 2;
+        if header_end > bytes.len() {
+            return Err(format!(
+                "GTA1 CMP route at byte {pos} is truncated before its type byte"
+            ));
+        }
+        let route_type = bytes[pos + 1];
+        let vertices_end = header_end + num_vertices * 3;
+        if vertices_end > bytes.len() {
+            return Err(format!(
+                "GTA1 CMP route at byte {pos} needs {num_vertices} vertices but the route section ends at byte {}",
+                bytes.len()
+            ));
+        }
+        let mut vertices = Vec::with_capacity(num_vertices);
+        for i in 0..num_vertices {
+            let base = header_end + i * 3;
+            vertices.push([bytes[base], bytes[base + 1], bytes[base + 2]]);
+        }
+        routes.push(CmpRoute {
+            route_type,
+            vertices,
+        });
+        pos = vertices_end;
+    }
+    Ok(routes)
+}
+
+fn parse_locations(bytes: &[u8]) -> Result<CmpLocations, String> {
+    if bytes.len() != LOCATION_SIZE {
+        return Err(format!(
+            "GTA1 CMP location section is {} bytes; expected {LOCATION_SIZE}",
+            bytes.len()
+        ));
+    }
+    let mut locations = CmpLocations::default();
+    for group in 0..LOCATION_GROUPS {
+        for record in 0..LOCATION_GROUP_SIZE {
+            let base = (group * LOCATION_GROUP_SIZE + record) * LOCATION_RECORD_SIZE;
+            let point = [bytes[base], bytes[base + 1], bytes[base + 2]];
+            if point == [0, 0, 0] {
+                continue;
+            }
+            match group {
+                0 => locations.police.push(point),
+                1 => locations.hospital.push(point),
+                4 => locations.fire.push(point),
+                _ => {}
+            }
+        }
+    }
+    Ok(locations)
 }

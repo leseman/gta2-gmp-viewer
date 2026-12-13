@@ -102,6 +102,10 @@ pub struct App {
     render_mode: RenderMode,
     filter: MeshFilter,
     zones_enabled: [bool; crate::zones::ZONE_TYPE_COUNT],
+    /// GTA1 point-marker toggles (objects, cars, spawn points).
+    markers_enabled: [bool; crate::render3d::MarkerKind::ALL.len()],
+    /// GTA1 route polyline toggles (police + roadblock routes combined).
+    routes_enabled: bool,
     rendered_mesh: Mesh3D,
     rendered_mesh_dirty: bool,
     animations_enabled: bool,
@@ -154,6 +158,8 @@ impl App {
             render_mode,
             filter: MeshFilter::default(),
             zones_enabled: [false; crate::zones::ZONE_TYPE_COUNT],
+            markers_enabled: [false; crate::render3d::MarkerKind::ALL.len()],
+            routes_enabled: false,
             rendered_mesh: Mesh3D::default(),
             rendered_mesh_dirty: false,
             animations_enabled: false,
@@ -530,6 +536,108 @@ fn zone_overlays(
             width: i32::from(zone.w),
             height: i32::from(zone.h),
             name: zone.name.clone(),
+        })
+        .collect()
+}
+
+/// Build GTA1 point-marker overlays filtered by the enabled marker kinds.
+fn marker_overlays(
+    gta1: &crate::gta1::Gta1Map,
+    enabled: &[bool; crate::render3d::MarkerKind::ALL.len()],
+) -> Vec<crate::render3d::MarkerOverlay> {
+    use crate::render3d::{MarkerKind, MarkerOverlay};
+
+    let enabled_for = |kind: MarkerKind| {
+        MarkerKind::ALL
+            .iter()
+            .position(|k| *k == kind)
+            .and_then(|i| enabled.get(i))
+            .copied()
+            .unwrap_or(false)
+    };
+
+    let mut markers = Vec::new();
+
+    if enabled_for(MarkerKind::Object) || enabled_for(MarkerKind::Car) {
+        for object in &gta1.objects {
+            let kind = if object.is_car() {
+                MarkerKind::Car
+            } else {
+                MarkerKind::Object
+            };
+            if !enabled_for(kind) {
+                continue;
+            }
+            markers.push(MarkerOverlay {
+                x: i32::from(object.x),
+                y: i32::from(object.y),
+                z: i32::from(object.z),
+                kind,
+                label: format!("type {}", object.object_type),
+            });
+        }
+    }
+
+    let spawn =
+        |points: &[[u8; 3]], kind: MarkerKind, label: &str, markers: &mut Vec<MarkerOverlay>| {
+            if !enabled_for(kind) {
+                return;
+            }
+            for &point in points {
+                markers.push(MarkerOverlay {
+                    x: i32::from(point[0]),
+                    y: i32::from(point[1]),
+                    z: i32::from(point[2]),
+                    kind,
+                    label: label.to_string(),
+                });
+            }
+        };
+    spawn(
+        &gta1.locations.police,
+        MarkerKind::PoliceSpawn,
+        "Police",
+        &mut markers,
+    );
+    spawn(
+        &gta1.locations.hospital,
+        MarkerKind::HospitalSpawn,
+        "Hospital",
+        &mut markers,
+    );
+    spawn(
+        &gta1.locations.fire,
+        MarkerKind::FireSpawn,
+        "Fire",
+        &mut markers,
+    );
+
+    markers
+}
+
+/// Build GTA1 route-polyline overlays when routes are enabled.
+fn route_overlays(
+    gta1: &crate::gta1::Gta1Map,
+    enabled: bool,
+) -> Vec<crate::render3d::RouteOverlay> {
+    use crate::render3d::{RouteKind, RouteOverlay};
+
+    if !enabled {
+        return Vec::new();
+    }
+    gta1.routes
+        .iter()
+        .map(|route| RouteOverlay {
+            points: route
+                .vertices
+                .iter()
+                .map(|v| [i32::from(v[0]), i32::from(v[1]), i32::from(v[2])])
+                .collect(),
+            kind: if route.is_police() {
+                RouteKind::Police
+            } else {
+                RouteKind::Roadblock(route.route_type)
+            },
         })
         .collect()
 }

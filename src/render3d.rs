@@ -18,7 +18,9 @@ mod picking;
 mod solid;
 mod tiles;
 
-pub(crate) use map_view::{render_map_overview, render_map_overview_with_zones, render_minimap};
+pub(crate) use map_view::{
+    render_map_overview_full, render_map_overview_with_zones, render_minimap, MapOverlays,
+};
 use math::{cross, dot, normalize, sub};
 use overlay::{
     draw_edge, render_axes, render_bounding_box, render_compass, render_grid, render_zones,
@@ -220,6 +222,60 @@ pub struct ZoneOverlay {
     pub width: i32,
     pub height: i32,
     pub name: String,
+}
+
+/// Kind of point marker shown on the overview/3D map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkerKind {
+    Object,
+    Car,
+    PoliceSpawn,
+    HospitalSpawn,
+    FireSpawn,
+}
+
+impl MarkerKind {
+    pub const ALL: [MarkerKind; 5] = [
+        MarkerKind::Object,
+        MarkerKind::Car,
+        MarkerKind::PoliceSpawn,
+        MarkerKind::HospitalSpawn,
+        MarkerKind::FireSpawn,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MarkerKind::Object => "Objects",
+            MarkerKind::Car => "Parked cars",
+            MarkerKind::PoliceSpawn => "Police spawns",
+            MarkerKind::HospitalSpawn => "Hospital spawns",
+            MarkerKind::FireSpawn => "Fire spawns",
+        }
+    }
+}
+
+/// A point marker (object, car, or spawn point) shown on the map.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkerOverlay {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub kind: MarkerKind,
+    pub label: String,
+}
+
+/// Kind of route polyline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteKind {
+    Police,
+    Roadblock(u8),
+}
+
+/// A route polyline shown on the map.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteOverlay {
+    pub points: Vec<[i32; 3]>,
+    pub kind: RouteKind,
 }
 
 /// Render a cached mesh. Returns the viewport response.

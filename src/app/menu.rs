@@ -70,6 +70,21 @@ impl App {
                             }
                         });
                 });
+
+                // GTA1 markers: only shown when a GTA1 CMP map is loaded.
+                let is_gta1 = self
+                    .loaded
+                    .as_ref()
+                    .is_some_and(|loaded| loaded.gta1.is_some());
+                if is_gta1 {
+                    ui.menu_button("Markers", |ui| {
+                        for (index, kind) in crate::render3d::MarkerKind::ALL.iter().enumerate() {
+                            ui.checkbox(&mut self.markers_enabled[index], kind.label());
+                        }
+                        ui.separator();
+                        ui.checkbox(&mut self.routes_enabled, "Routes");
+                    });
+                }
             });
 
             ui.menu_button("Map", |ui| {
@@ -260,6 +275,9 @@ impl App {
             .as_ref()
             .is_some_and(|loaded| loaded.gta1.is_some());
         menu.set_zone_types_applicable(is_gta1);
+        menu.set_markers(&self.markers_enabled);
+        menu.set_routes(self.routes_enabled);
+        menu.set_markers_applicable(is_gta1);
         let actions = menu.drain_actions();
         for action in actions {
             match action {
@@ -325,6 +343,14 @@ impl App {
                     if let Some(enabled) = self.zones_enabled.get_mut(usize::from(zone_type)) {
                         *enabled = !*enabled;
                     }
+                }
+                crate::native_menu::NativeMenuAction::ToggleMarker(index) => {
+                    if let Some(enabled) = self.markers_enabled.get_mut(index) {
+                        *enabled = !*enabled;
+                    }
+                }
+                crate::native_menu::NativeMenuAction::ToggleRoutes => {
+                    self.routes_enabled = !self.routes_enabled;
                 }
                 crate::native_menu::NativeMenuAction::ShowMapInfo => self.show_map_info = true,
                 crate::native_menu::NativeMenuAction::MapDimensions => {

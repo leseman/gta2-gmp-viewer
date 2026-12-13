@@ -36,8 +36,16 @@ pub enum NativeMenuAction {
     RenderTopDown,
     ToggleAnimations,
     ToggleZone(u8),
+    ToggleMarker(usize),
+    ToggleRoutes,
     ShowMapInfo,
     Controls,
+}
+
+struct MarkerMenuItem {
+    id: MenuId,
+    index: usize,
+    item: CheckMenuItem,
 }
 
 struct ZoneMenuItem {
@@ -81,6 +89,10 @@ pub struct NativeMenu {
     animations: MenuId,
     animations_item: CheckMenuItem,
     zones: Vec<ZoneMenuItem>,
+    markers_menu: Option<Submenu>,
+    markers: Vec<MarkerMenuItem>,
+    routes_item: Option<CheckMenuItem>,
+    routes_id: Option<MenuId>,
     show_map_info: MenuId,
     controls: MenuId,
 }
@@ -285,6 +297,21 @@ impl NativeMenu {
         let zones_menu = Submenu::with_items("Zones", true, &check_item_refs)
             .map_err(|error| format!("could not create Zones menu: {error}"))?;
 
+        // GTA1 markers submenu (populated but only enabled for GTA1 maps).
+        let marker_items = crate::render3d::MarkerKind::ALL
+            .iter()
+            .map(|kind| CheckMenuItem::new(kind.label(), true, false, None))
+            .collect::<Vec<_>>();
+        let routes_item = CheckMenuItem::new("Routes", true, false, None);
+        let routes_id = routes_item.id().clone();
+        let mut marker_refs = marker_items
+            .iter()
+            .map(|item| item as &dyn muda::IsMenuItem)
+            .collect::<Vec<_>>();
+        marker_refs.push(&routes_item);
+        let markers_menu = Submenu::with_items("Markers", true, &marker_refs)
+            .map_err(|error| format!("could not create Markers menu: {error}"))?;
+
         let export_menu = Submenu::with_items("Export", true, &[&export_obj, &export_gltf])
             .map_err(|error| format!("could not create Export menu: {error}"))?;
 
@@ -342,6 +369,7 @@ impl NativeMenu {
                 &animations_item,
                 &PredefinedMenuItem::separator(),
                 &zones_menu,
+                &markers_menu,
             ],
         )
         .map_err(|error| format!("could not create View menu: {error}"))?;
@@ -399,6 +427,18 @@ impl NativeMenu {
                     item,
                 })
                 .collect(),
+            markers_menu: Some(markers_menu),
+            markers: marker_items
+                .into_iter()
+                .enumerate()
+                .map(|(index, item)| MarkerMenuItem {
+                    id: item.id().clone(),
+                    index,
+                    item,
+                })
+                .collect(),
+            routes_item: Some(routes_item),
+            routes_id: Some(routes_id),
             show_map_info: show_map_info_id,
             controls: controls_id,
         })
@@ -481,6 +521,29 @@ impl NativeMenu {
         }
     }
 
+    /// Set the checked state of the GTA1 marker checkboxes.
+    pub fn set_markers(&self, enabled: &[bool]) {
+        for marker in &self.markers {
+            marker
+                .item
+                .set_checked(enabled.get(marker.index).copied().unwrap_or(false));
+        }
+    }
+
+    /// Set the checked state of the routes checkbox.
+    pub fn set_routes(&self, enabled: bool) {
+        if let Some(item) = &self.routes_item {
+            item.set_checked(enabled);
+        }
+    }
+
+    /// Enable the Markers submenu only for GTA1 maps.
+    pub fn set_markers_applicable(&self, is_gta1: bool) {
+        if let Some(menu) = &self.markers_menu {
+            menu.set_enabled(is_gta1);
+        }
+    }
+
     pub fn set_render_mode(&self, mode: crate::render3d::RenderMode) {
         self.render_wireframe_item
             .set_checked(mode == crate::render3d::RenderMode::Wireframe);
@@ -548,6 +611,15 @@ impl NativeMenu {
                 .map(|zone| zone.zone_type)
             {
                 NativeMenuAction::ToggleZone(zone_type)
+            } else if let Some(index) = self
+                .markers
+                .iter()
+                .find(|marker| marker.id == event.id)
+                .map(|marker| marker.index)
+            {
+                NativeMenuAction::ToggleMarker(index)
+            } else if Some(&event.id) == self.routes_id.as_ref() {
+                NativeMenuAction::ToggleRoutes
             } else if event.id == self.show_map_info {
                 NativeMenuAction::ShowMapInfo
             } else if event.id == self.controls {

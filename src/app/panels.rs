@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::render3d::{
-    render_map_overview, render_map_overview_with_zones,
-    render_mesh_with_mode_and_selection_and_style_remapped_and_zones, render_minimap,
+    render_map_overview_full, render_map_overview_with_zones,
+    render_mesh_with_mode_and_selection_and_style_remapped_and_zones, render_minimap, MapOverlays,
 };
 
 impl App {
@@ -192,16 +192,35 @@ impl App {
                 } else {
                     Vec::new()
                 };
+                let (markers, routes) = self
+                    .loaded
+                    .as_ref()
+                    .and_then(|loaded| loaded.gta1.as_ref())
+                    .map(|gta1| {
+                        (
+                            marker_overlays(gta1, &self.markers_enabled),
+                            route_overlays(gta1, self.routes_enabled),
+                        )
+                    })
+                    .unwrap_or_default();
                 if self.render_mode == RenderMode::TopDown {
-                    let (response, picked_cell) = if zones.is_empty() {
-                        render_map_overview(ui, &self.overview, self.selected_cell)
-                    } else {
+                    let overlays = MapOverlays {
+                        zones: &zones,
+                        markers: &markers,
+                        routes: &routes,
+                    };
+                    let (response, picked_cell) = if zones.is_empty()
+                        && markers.is_empty()
+                        && routes.is_empty()
+                    {
                         render_map_overview_with_zones(
                             ui,
                             &self.overview,
                             self.selected_cell,
                             &zones,
                         )
+                    } else {
+                        render_map_overview_full(ui, &self.overview, self.selected_cell, &overlays)
                     };
                     if response.clicked() {
                         self.selected_cell = picked_cell;

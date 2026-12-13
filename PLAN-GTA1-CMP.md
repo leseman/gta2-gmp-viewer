@@ -624,7 +624,8 @@ untouched.
 - [x] Map info: style/sample numbers, object/car counts, route counts,
       section sizes, "GTA1 CMP" label.
 - [x] Zones menu filters by format: GTA1 shows only Navigation zones.
-- [ ] Optional: route/spawn/object markers in overview.
+- [x] Route/spawn/object markers in overview (View → Markers menu):
+      objects, parked cars, police/hospital/fire spawns, police/roadblock routes.
 
 ### Phase 3 — G24 tiles
 - [ ] G24 header/offset parser + tile/CLUT decoder.
