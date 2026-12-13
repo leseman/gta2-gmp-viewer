@@ -3,6 +3,18 @@
 /// Number of `gmp_zone_type` values (0 through 20).
 pub const ZONE_TYPE_COUNT: usize = 21;
 
+/// Zone type used for GTA1 `nav_data` area names.
+pub const GTA1_NAV_ZONE_TYPE: u8 = 1;
+
+/// Whether a GTA2 zone type is applicable to the loaded map format.
+///
+/// GTA1 `.CMP` maps only carry `nav_data` sectors, which the converter maps
+/// to GTA2 navigation zones (type 1). All other GTA2 zone types have no
+/// counterpart in GTA1 and are hidden from the Zones menu.
+pub fn zone_type_applicable(zone_type: u8, is_gta1: bool) -> bool {
+    !is_gta1 || zone_type == GTA1_NAV_ZONE_TYPE
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ZoneTypeInfo {
     pub id: u8,
@@ -109,5 +121,26 @@ mod tests {
             assert!(!zone_type.label.is_empty());
         }
         assert_eq!(ZONE_TYPES.len(), ZONE_TYPE_COUNT);
+    }
+
+    #[test]
+    fn gta2_maps_show_all_zone_types() {
+        for zone_type in ZONE_TYPES {
+            assert!(
+                zone_type_applicable(zone_type.id, false),
+                "GTA2 should show zone type {}",
+                zone_type.id
+            );
+        }
+    }
+
+    #[test]
+    fn gta1_maps_only_show_navigation_zones() {
+        let applicable: Vec<u8> = ZONE_TYPES
+            .iter()
+            .map(|zt| zt.id)
+            .filter(|id| zone_type_applicable(*id, true))
+            .collect();
+        assert_eq!(applicable, vec![GTA1_NAV_ZONE_TYPE]);
     }
 }

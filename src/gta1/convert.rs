@@ -5,14 +5,17 @@
 //! This module keeps the geometry that `src/mesh.rs` already understands and
 //! does not attempt to decode `.G24` tile graphics.
 
-use gta2_rs::map::{BlockInfo, BlockType, Column, GmpMap};
+use gta2_rs::map::{BlockInfo, BlockType, Column, GmpMap, GmpZone};
 use std::collections::HashMap;
 
-use super::cmp::{CmpBlock, CmpMap};
+use super::cmp::{CmpBlock, CmpMap, NavSector};
 
 /// First atlas slot reserved for GTA1 lid tiles. Side face bytes map to slots
 /// `1..=255`, so lids occupy `257..=511` without colliding with them.
 pub const GTA1_LID_TILE_BASE: u16 = 256;
+
+/// GTA2 zone type used for GTA1 nav_data area names.
+pub use crate::zones::GTA1_NAV_ZONE_TYPE;
 
 const MAP_CELLS: usize = 256 * 256;
 const BLOCK_TYPE_MASK: u8 = 0x07;
@@ -20,7 +23,7 @@ const FLIP_TOP_BOTTOM: u8 = 0x20;
 const FLIP_LEFT_RIGHT: u8 = 0x40;
 
 /// Convert a parsed CMP map into a `GmpMap` whose columns run ground-first.
-pub fn convert(cmp: &CmpMap) -> Result<GmpMap, String> {
+pub fn convert(cmp: &CmpMap, nav_sectors: &[NavSector]) -> Result<GmpMap, String> {
     let mut pool = BlockPool::new();
     let mut columns = Vec::with_capacity(MAP_CELLS);
 
@@ -55,6 +58,21 @@ pub fn convert(cmp: &CmpMap) -> Result<GmpMap, String> {
         }));
     }
 
+    // Convert GTA1 nav_data sectors to GTA2 navigation zones so the existing
+    // zone overlay and menu work unchanged.
+    let zones = nav_sectors
+        .iter()
+        .filter(|sector| !sector.name.is_empty() && (sector.w > 0 && sector.h > 0))
+        .map(|sector| GmpZone {
+            zone_type: GTA1_NAV_ZONE_TYPE,
+            x: sector.x,
+            y: sector.y,
+            w: sector.w,
+            h: sector.h,
+            name: sector.name.clone(),
+        })
+        .collect();
+
     Ok(GmpMap {
         // The viewer treats `columns` as authoritative; `base` is only used
         // while parsing GBMP containers.
@@ -64,7 +82,7 @@ pub fn convert(cmp: &CmpMap) -> Result<GmpMap, String> {
         lights: Vec::new(),
         tile_animations: Vec::new(),
         map_objects: Vec::new(),
-        zones: Vec::new(),
+        zones,
         zone_info_indices: Vec::new(),
         zone_infos: Vec::new(),
     })

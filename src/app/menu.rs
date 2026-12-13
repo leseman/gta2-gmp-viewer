@@ -54,10 +54,17 @@ impl App {
                 }
                 ui.separator();
                 ui.menu_button("Zones", |ui| {
+                    let is_gta1 = self
+                        .loaded
+                        .as_ref()
+                        .is_some_and(|loaded| loaded.gta1.is_some());
                     egui::ScrollArea::vertical()
                         .max_height(420.0)
                         .show(ui, |ui| {
                             for zone_type in crate::zones::ZONE_TYPES {
+                                if !crate::zones::zone_type_applicable(zone_type.id, is_gta1) {
+                                    continue;
+                                }
                                 let id = usize::from(zone_type.id);
                                 ui.checkbox(&mut self.zones_enabled[id], zone_type.label);
                             }
@@ -248,6 +255,11 @@ impl App {
         menu.set_render_mode(self.render_mode);
         menu.set_animations(self.animations_enabled);
         menu.set_zones(&self.zones_enabled);
+        let is_gta1 = self
+            .loaded
+            .as_ref()
+            .is_some_and(|loaded| loaded.gta1.is_some());
+        menu.set_zone_types_applicable(is_gta1);
         let actions = menu.drain_actions();
         for action in actions {
             match action {

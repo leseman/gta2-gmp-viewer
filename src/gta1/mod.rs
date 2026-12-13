@@ -48,7 +48,7 @@ pub fn parse(data: &[u8]) -> Result<Gta1Map, String> {
 
 /// Convert a parsed map into the viewer's synthetic GTA2 map.
 pub fn convert(map: &Gta1Map) -> Result<GmpMap, String> {
-    convert::convert(&map.cmp)
+    convert::convert(&map.cmp, &map.nav_sectors)
 }
 
 /// Synthetic container inventory for the map-info panel.

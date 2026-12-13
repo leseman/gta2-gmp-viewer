@@ -472,6 +472,15 @@ impl NativeMenu {
         }
     }
 
+    /// Enable only the zone types applicable to the loaded map format.
+    /// GTA1 `.CMP` maps only have navigation zones (from `nav_data`).
+    pub fn set_zone_types_applicable(&self, is_gta1: bool) {
+        for zone in &self.zones {
+            zone.item
+                .set_enabled(crate::zones::zone_type_applicable(zone.zone_type, is_gta1));
+        }
+    }
+
     pub fn set_render_mode(&self, mode: crate::render3d::RenderMode) {
         self.render_wireframe_item
             .set_checked(mode == crate::render3d::RenderMode::Wireframe);

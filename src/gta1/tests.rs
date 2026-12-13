@@ -349,6 +349,31 @@ fn conversion_keeps_tile_ids_below_the_viewer_limit() {
 }
 
 #[test]
+fn nav_sectors_convert_to_navigation_zones() {
+    let mut fixture = Fixture::new();
+    // One nav record: x=10, y=20, w=30, h=40, sam=5, name="Downtown"
+    let mut nav = vec![10, 20, 30, 40, 5];
+    nav.extend_from_slice(b"Downtown\0");
+    nav.resize(35, 0);
+    fixture.nav_data = nav;
+    // An empty nav record (all zeros) should be skipped.
+    fixture.nav_data.extend_from_slice(&[0; 35]);
+
+    let parsed = super::parse(&fixture.bytes()).unwrap();
+    assert_eq!(parsed.nav_sectors.len(), 2);
+
+    let converted = convert(&parsed).unwrap();
+    assert_eq!(converted.zones.len(), 1, "empty nav sectors are skipped");
+    let zone = &converted.zones[0];
+    assert_eq!(zone.zone_type, crate::zones::GTA1_NAV_ZONE_TYPE);
+    assert_eq!(zone.x, 10);
+    assert_eq!(zone.y, 20);
+    assert_eq!(zone.w, 30);
+    assert_eq!(zone.h, 40);
+    assert_eq!(zone.name, "Downtown");
+}
+
+#[test]
 fn local_gta1_maps_parse_when_test_data_is_set() {
     let Some(root) = std::env::var_os("GMP_VIEWER_GTA1_DATA") else {
         return;
