@@ -427,13 +427,29 @@ fn objects_routes_and_locations_parse_from_sections() {
 }
 
 #[test]
-fn route_with_invalid_vertex_count_is_rejected() {
+fn route_with_zero_vertices_is_rejected() {
     let mut fixture = Fixture::new();
     fixture.route = vec![0, 1, 10, 20, 0]; // num_vertices = 0
     let data = fixture.bytes();
     let result = super::parse(&data);
     assert!(result.is_err());
-    assert!(result.unwrap_err().contains("vertex count"));
+    assert!(result.unwrap_err().contains("zero vertices"));
+}
+
+#[test]
+fn routes_with_more_than_50_vertices_are_accepted() {
+    // Retail maps (sanb.cmp) contain routes with up to 69 vertices; the CDS
+    // spec's 1..=50 limit is not enforced by the game data.
+    let mut fixture = Fixture::new();
+    let mut route = vec![69, 255]; // 69 vertices, police route
+    for i in 0..69 {
+        route.extend_from_slice(&[i as u8, (i + 1) as u8, 0]);
+    }
+    fixture.route = route;
+    let data = fixture.bytes();
+    let parsed = super::parse(&data).unwrap();
+    assert_eq!(parsed.routes.len(), 1);
+    assert_eq!(parsed.routes[0].vertices.len(), 69);
 }
 
 #[test]

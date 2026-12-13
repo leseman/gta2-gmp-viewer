@@ -509,10 +509,11 @@ fn parse_routes(bytes: &[u8]) -> Result<Vec<CmpRoute>, String> {
     let mut pos = 0;
     while pos < bytes.len() {
         let num_vertices = usize::from(bytes[pos]);
-        if !(1..=50).contains(&num_vertices) {
-            return Err(format!(
-                "GTA1 CMP route at byte {pos} has invalid vertex count {num_vertices}; expected 1..=50"
-            ));
+        // The CDS spec says 1..=50, but retail maps contain routes with up to
+        // 69 vertices (sanb.cmp). Accept any positive count whose vertices
+        // fit within the section; only reject zero or overrun as corrupt.
+        if num_vertices == 0 {
+            return Err(format!("GTA1 CMP route at byte {pos} has zero vertices"));
         }
         let header_end = pos + 2;
         if header_end > bytes.len() {
