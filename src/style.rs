@@ -39,6 +39,15 @@ impl LoadedStyle {
             // Water detection for GTA1 is deferred; the overview falls back to
             // surface classification.
             (tiles, Vec::new())
+        } else if crate::gta1::g24::is_gry(&data) {
+            // GTA1 .GRY (8-bit) style: flat RGB palette + remap tables.
+            let gry = crate::gta1::g24::parse_gry(&data).map_err(|error| {
+                format!("could not parse GRY style {}: {error}", path.display())
+            })?;
+            let tiles = crate::gta1::g24::decode_gry_tiles(&gry).map_err(|error| {
+                format!("could not decode tiles in {}: {error}", path.display())
+            })?;
+            (tiles, Vec::new())
         } else {
             let ps1 = crate::ps1_style::decode(&data)
                 .map_err(|error| format!("could not parse style {}: {error}", path.display()))?;
@@ -61,23 +70,26 @@ impl LoadedStyle {
     }
 }
 
-/// Find the `styleNNN.g24` file for a GTA1 `.CMP` map, using the style number
-/// from the CMP header. Looks in the same directory as the map.
+/// Find the `styleNNN.g24` (preferred) or `styleNNN.gry` file for a GTA1
+/// `.CMP` map, using the style number from the CMP header. Looks in the same
+/// directory as the map. `.g24` is preferred because it has full 24-bit colour.
 pub fn gta1_style_path(map_path: &Path, style_number: u8) -> Option<PathBuf> {
     let directory = map_path.parent()?;
-    let wanted = format!("style{style_number:03}.g24");
-    let entries = std::fs::read_dir(directory).ok()?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        if path
-            .file_name()
-            .map(|name| name.to_string_lossy().eq_ignore_ascii_case(&wanted))
-            .unwrap_or(false)
-        {
-            return Some(path);
+    for ext in ["g24", "gry"] {
+        let wanted = format!("style{style_number:03}.{ext}");
+        let entries = std::fs::read_dir(directory).ok()?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            if path
+                .file_name()
+                .map(|name| name.to_string_lossy().eq_ignore_ascii_case(&wanted))
+                .unwrap_or(false)
+            {
+                return Some(path);
+            }
         }
     }
     None

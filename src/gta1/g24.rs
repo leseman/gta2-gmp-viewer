@@ -1,26 +1,30 @@
-//! GTA1 `.G24` style-file parser and tile/CLUT decoder (phase 3).
+//! GTA1 `.G24` / `.GRY` style-file parser and tile decoder (phase 3).
 //!
-//! G24 files store 64×64, 8-bit indexed tiles in a paged layout (4 tiles per
-//! scanline row) plus 64 KiB-paged colour lookup tables (CLUTs). The decoder
-//! produces `gta2_rs::sty::StyTile` values in the atlas slots the CMP
-//! converter already uses: side byte `N` → slot `N`, lid byte `N` → slot
-//! `256 + N`.
+//! Both formats store 64×64, 8-bit indexed tiles in a paged layout (4 tiles
+//! per scanline row). `.G24` (version 336) uses 64 KiB-paged 24-bit CLUTs;
+//! `.GRY` (version 325) uses a flat 768-byte RGB palette plus 256 remap
+//! tables. The decoder produces `gta2_rs::sty::StyTile` values in the atlas
+//! slots the CMP converter already uses: side byte `N` → slot `N`, lid byte
+//! `N` → slot `256 + N`.
 //!
-//! Ported from the verified reference rules in
-//! `VBGAMER45/gta1-mapeditor` (`G24Reader.cs`, `TileAtlas.cs`).
+//! Ported from the DMA CityScape Data Structure v12.10 (§3.7, §3.8) and the
+//! verified reference rules in `VBGAMER45/gta1-mapeditor`.
 
 use gta2_rs::sty::StyTile;
 
 /// Retail GTA1 `.G24` version code.
 pub const VERSION: u32 = 336;
 
+/// Retail GTA1 `.GRY` (8-bit) version code.
+pub const GRY_VERSION: u32 = 325;
+
 const HEADER_SIZE: usize = 64;
 const TILE_BYTES: usize = 64 * 64; // 4096
-const CLUT_PAGE_SIZE: usize = 65536;
 /// Tiles per scanline row in the paged pixel layout.
 const TILES_PER_ROW: usize = 4;
 const ROW_STRIDE: usize = TILES_PER_ROW * 64; // 256 bytes per scanline
 const BLOCK_ROW_BYTES: usize = 64 * ROW_STRIDE; // 16384
+const CLUT_PAGE_SIZE: usize = 65536;
 
 /// Parsed `.G24` header (16 little-endian u32 fields).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,16 +230,9 @@ pub fn decode_tiles(style: &G24Style) -> Result<Vec<StyTile>, String> {
 /// Returns `None` if the tile's pixels fall outside the tile data section
 /// (e.g. padding tiles at the end of the last page row).
 fn decode_tile(style: &G24Style, file_tile: usize) -> Result<Option<Vec<u8>>, String> {
-    // Paged layout: 4 tiles per row, 256 pixels per scanline.
-    let block_x = file_tile % TILES_PER_ROW;
-    let block_y = file_tile / TILES_PER_ROW;
-    let tile_base = block_y * BLOCK_ROW_BYTES + block_x * 64;
-
-    // Bail out if the tile would read past the tile data.
-    let last_byte = tile_base + 63 * ROW_STRIDE + 63;
-    if last_byte >= style.tile_data.len() {
+    let Some(pixels) = extract_tile_pixels(&style.tile_data, file_tile) else {
         return Ok(None);
-    }
+    };
 
     // CLUT index for this tile at remap 0: palette_indices[4 * file_tile].
     let palette_slot = 4 * file_tile;
@@ -246,21 +243,17 @@ fn decode_tile(style: &G24Style, file_tile: usize) -> Result<Option<Vec<u8>>, St
         .unwrap_or(0);
 
     let mut rgba = vec![0u8; TILE_BYTES * 4];
-    for py in 0..64 {
-        let src_row = tile_base + py * ROW_STRIDE;
-        for px in 0..64 {
-            let pixel = style.tile_data[src_row + px];
-            let dst = (py * 64 + px) * 4;
-            if pixel == 0 {
-                rgba[dst + 3] = 0; // transparent
-                continue;
-            }
-            if let Some([r, g, b]) = clut_lookup(&style.clut_data, clut_index, pixel) {
-                rgba[dst] = r;
-                rgba[dst + 1] = g;
-                rgba[dst + 2] = b;
-                rgba[dst + 3] = 255;
-            }
+    for (i, &pixel) in pixels.iter().enumerate() {
+        let dst = i * 4;
+        if pixel == 0 {
+            rgba[dst + 3] = 0; // transparent
+            continue;
+        }
+        if let Some([r, g, b]) = clut_lookup(&style.clut_data, clut_index, pixel) {
+            rgba[dst] = r;
+            rgba[dst + 1] = g;
+            rgba[dst + 2] = b;
+            rgba[dst + 3] = 255;
         }
     }
     Ok(Some(rgba))
@@ -371,7 +364,264 @@ fn round_up(value: usize, multiple: usize) -> usize {
 
 fn to_usize(value: u32) -> Result<usize, String> {
     usize::try_from(value)
-        .map_err(|_| format!("GTA1 G24 section size {value} does not fit in memory"))
+        .map_err(|_| format!("GTA1 style section size {value} does not fit in memory"))
+}
+
+// ─── .GRY (8-bit, version 325) ─────────────────────────────────────────────
+//
+// CDS §3.7: the .gry header has palette_size / remap_size / remap_index_size
+// instead of the G24 CLUT fields. Tiles use the same paged layout; colours
+// come from a flat 768-byte RGB palette (256 × 3 bytes) with optional
+// 256×256-byte remap tables.
+
+/// Parsed `.GRY` header (16 little-endian u32 fields).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GryHeader {
+    pub version: u32,
+    pub side_size: u32,
+    pub lid_size: u32,
+    pub aux_size: u32,
+    pub anim_size: u32,
+    pub palette_size: u32,
+    pub remap_size: u32,
+    pub remap_index_size: u32,
+    pub object_info_size: u32,
+    pub car_size: u32,
+    pub sprite_info_size: u32,
+    pub sprite_graphics_size: u32,
+    pub sprite_numbers_size: u32,
+}
+
+impl GryHeader {
+    pub fn side_tiles(&self) -> usize {
+        (self.side_size as usize) / TILE_BYTES
+    }
+
+    pub fn lid_tiles(&self) -> usize {
+        (self.lid_size as usize) / TILE_BYTES
+    }
+}
+
+/// Parsed `.GRY` style with the sections needed for tile decoding.
+#[derive(Debug, Clone)]
+pub struct GryStyle {
+    pub header: GryHeader,
+    /// Raw tile pixel data (side + lid + aux, padded to a 4-tile boundary).
+    pub tile_data: Vec<u8>,
+    /// Flat RGB palette: 256 colours × 3 bytes.
+    pub palette: Vec<u8>,
+    /// Remap tables: 256 tables × 256 bytes each.
+    pub remap_tables: Vec<u8>,
+    /// Remap index: 256 tiles × 4 remap table numbers.
+    pub remap_index: Vec<u8>,
+}
+
+/// `.GRY` header size: 13 u32 fields = 52 bytes (CDS §3.6, unlike G24's 64).
+const GRY_HEADER_SIZE: usize = 52;
+
+/// Whether `data` looks like a GTA1 `.GRY` (8-bit) style file.
+pub fn is_gry(data: &[u8]) -> bool {
+    parse_gry(data).is_ok()
+}
+
+/// Parse a `.GRY` style file.
+pub fn parse_gry(data: &[u8]) -> Result<GryStyle, String> {
+    if data.len() < GRY_HEADER_SIZE {
+        return Err(format!(
+            "GTA1 GRY header is truncated: needs {GRY_HEADER_SIZE} bytes, has {}",
+            data.len()
+        ));
+    }
+    let header = parse_gry_header(data)?;
+    if header.version != GRY_VERSION {
+        return Err(format!(
+            "unsupported GTA1 GRY version {}; expected {GRY_VERSION}",
+            header.version
+        ));
+    }
+
+    // Compute section offsets (CDS §3.6 file layout).
+    let side = to_usize(header.side_size)?;
+    let lid = to_usize(header.lid_size)?;
+    let aux = to_usize(header.aux_size)?;
+    let total_tile_bytes = side
+        .checked_add(lid)
+        .and_then(|v| v.checked_add(aux))
+        .ok_or_else(|| "GTA1 GRY tile sizes overflow".to_string())?;
+    let total_blocks = total_tile_bytes / TILE_BYTES;
+    let extra = (TILES_PER_ROW - (total_blocks % TILES_PER_ROW)) % TILES_PER_ROW;
+    let tile_data_size = (total_blocks + extra) * TILE_BYTES;
+
+    let tiles_start = GRY_HEADER_SIZE;
+    let anim_start = tiles_start + tile_data_size;
+    let palette_start = anim_start + to_usize(header.anim_size)?;
+    let remap_start = palette_start + to_usize(header.palette_size)?;
+    let remap_index_start = remap_start + to_usize(header.remap_size)?;
+    let object_info_start = remap_index_start + to_usize(header.remap_index_size)?;
+    let car_start = object_info_start + to_usize(header.object_info_size)?;
+    let sprite_info_start = car_start + to_usize(header.car_size)?;
+    let sprite_graphics_start = sprite_info_start + to_usize(header.sprite_info_size)?;
+    let sprite_numbers_start = sprite_graphics_start + to_usize(header.sprite_graphics_size)?;
+    let file_end = sprite_numbers_start + to_usize(header.sprite_numbers_size)?;
+
+    if file_end != data.len() {
+        return Err(format!(
+            "GTA1 GRY sections end at byte {file_end}, but the file is {} bytes",
+            data.len()
+        ));
+    }
+
+    let tile_data = data
+        .get(tiles_start..anim_start)
+        .ok_or_else(|| "GTA1 GRY tile section is out of bounds".to_string())?
+        .to_vec();
+    let palette = data
+        .get(palette_start..remap_start)
+        .ok_or_else(|| "GTA1 GRY palette section is out of bounds".to_string())?
+        .to_vec();
+    let remap_tables = data
+        .get(remap_start..remap_index_start)
+        .ok_or_else(|| "GTA1 GRY remap section is out of bounds".to_string())?
+        .to_vec();
+    let remap_index = data
+        .get(remap_index_start..object_info_start)
+        .ok_or_else(|| "GTA1 GRY remap_index section is out of bounds".to_string())?
+        .to_vec();
+
+    Ok(GryStyle {
+        header,
+        tile_data,
+        palette,
+        remap_tables,
+        remap_index,
+    })
+}
+
+/// Decode all side and lid tiles from a `.GRY` style into atlas slots.
+///
+/// Same slot mapping as G24: side byte `N` → slot `N`, lid byte `N` →
+/// slot `256 + N`. Remap 0 is baked (remap_index[tile][0] is normally 0,
+/// i.e. the identity remap table).
+pub fn decode_gry_tiles(style: &GryStyle) -> Result<Vec<StyTile>, String> {
+    let side_tiles = style.header.side_tiles();
+    let lid_tiles = style.header.lid_tiles();
+
+    let max_slot = 256 + lid_tiles;
+    if max_slot >= usize::from(crate::mesh::TILE_COUNT) {
+        return Err(format!(
+            "GTA1 GRY needs atlas slot {max_slot}, but the viewer supports at most {}",
+            crate::mesh::TILE_COUNT - 1
+        ));
+    }
+
+    let mut tiles: Vec<StyTile> = (0..=max_slot)
+        .map(|slot| StyTile {
+            tile_id: slot as u16,
+            width: 64,
+            height: 64,
+            pixels: vec![0u8; 64 * 64 * 4],
+        })
+        .collect();
+
+    // Decode side tiles: atlas slot N ← file tile N.
+    let side_count = 255usize.min(side_tiles);
+    for (n, tile) in tiles.iter_mut().enumerate().take(side_count + 1).skip(1) {
+        if let Some(rgba) = decode_gry_tile(style, n)? {
+            tile.pixels = rgba;
+        }
+    }
+
+    // Decode lid tiles: atlas slot 256+N ← file tile side_tiles + N.
+    for n in 1..=lid_tiles {
+        let file_tile = side_tiles + n;
+        let slot = 256 + n;
+        if let Some(rgba) = decode_gry_tile(style, file_tile)? {
+            tiles[slot].pixels = rgba;
+        }
+    }
+
+    Ok(tiles)
+}
+
+/// Decode a single `.GRY` file tile into 64×64 RGBA pixels.
+fn decode_gry_tile(style: &GryStyle, file_tile: usize) -> Result<Option<Vec<u8>>, String> {
+    // Same paged layout as G24.
+    let pixels = extract_tile_pixels(&style.tile_data, file_tile);
+    let Some(pixels) = pixels else {
+        return Ok(None);
+    };
+
+    // Remap table for this tile at remap 0: remap_index[tile * 4 + 0].
+    let remap_table_num = style.remap_index.get(file_tile * 4).copied().unwrap_or(0) as usize;
+    let remap_table = style
+        .remap_tables
+        .get(remap_table_num * 256..(remap_table_num + 1) * 256)
+        .unwrap_or(&[]);
+
+    let mut rgba = vec![0u8; TILE_BYTES * 4];
+    for (i, &pixel) in pixels.iter().enumerate() {
+        let dst = i * 4;
+        if pixel == 0 {
+            rgba[dst + 3] = 0; // transparent
+            continue;
+        }
+        // Apply remap, then look up the flat RGB palette.
+        let mapped = remap_table
+            .get(usize::from(pixel))
+            .copied()
+            .unwrap_or(pixel);
+        let pal_offset = usize::from(mapped) * 3;
+        if let Some(rgb) = style.palette.get(pal_offset..pal_offset + 3) {
+            rgba[dst] = rgb[0];
+            rgba[dst + 1] = rgb[1];
+            rgba[dst + 2] = rgb[2];
+            rgba[dst + 3] = 255;
+        }
+    }
+    Ok(Some(rgba))
+}
+
+/// Extract the 64×64 pixel bytes of a file tile from the paged tile data.
+/// Returns `None` if the tile falls outside the data section.
+fn extract_tile_pixels(tile_data: &[u8], file_tile: usize) -> Option<Vec<u8>> {
+    let block_x = file_tile % TILES_PER_ROW;
+    let block_y = file_tile / TILES_PER_ROW;
+    let tile_base = block_y * BLOCK_ROW_BYTES + block_x * 64;
+    let last_byte = tile_base + 63 * ROW_STRIDE + 63;
+    if last_byte >= tile_data.len() {
+        return None;
+    }
+    let mut pixels = vec![0u8; TILE_BYTES];
+    for py in 0..64 {
+        let src = tile_base + py * ROW_STRIDE;
+        pixels[py * 64..(py + 1) * 64].copy_from_slice(&tile_data[src..src + 64]);
+    }
+    Some(pixels)
+}
+
+fn parse_gry_header(data: &[u8]) -> Result<GryHeader, String> {
+    let read = |offset: usize| -> Result<u32, String> {
+        let end = offset + 4;
+        let bytes = data
+            .get(offset..end)
+            .ok_or_else(|| format!("GRY header read at byte {offset} is out of bounds"))?;
+        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    };
+    Ok(GryHeader {
+        version: read(0)?,
+        side_size: read(4)?,
+        lid_size: read(8)?,
+        aux_size: read(12)?,
+        anim_size: read(16)?,
+        palette_size: read(20)?,
+        remap_size: read(24)?,
+        remap_index_size: read(28)?,
+        object_info_size: read(32)?,
+        car_size: read(36)?,
+        sprite_info_size: read(40)?,
+        sprite_graphics_size: read(44)?,
+        sprite_numbers_size: read(48)?,
+    })
 }
 
 #[cfg(test)]
@@ -550,6 +800,146 @@ mod tests {
             let tiles = decode_tiles(&style).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(tiles.len() <= usize::from(crate::mesh::TILE_COUNT));
             // At least some tiles should have non-transparent pixels.
+            let non_empty = tiles
+                .iter()
+                .filter(|t| t.pixels.iter().any(|&p| p != 0))
+                .count();
+            assert!(non_empty > 0, "{name}: no decoded tiles have pixels");
+        }
+    }
+
+    /// Build a minimal synthetic GRY with 4 side tiles + 2 lid tiles.
+    fn synthetic_gry() -> Vec<u8> {
+        let side_tiles = 4usize;
+        let lid_tiles = 2usize;
+        let aux_tiles = 0usize;
+        let side_size = (side_tiles * TILE_BYTES) as u32;
+        let lid_size = (lid_tiles * TILE_BYTES) as u32;
+        let aux_size = (aux_tiles * TILE_BYTES) as u32;
+
+        let total_blocks = side_tiles + lid_tiles + aux_tiles;
+        let extra = (4 - (total_blocks % 4)) % 4;
+        let tile_data_size = (total_blocks + extra) * TILE_BYTES;
+
+        let anim_size = 0u32;
+        let palette_size = 768u32; // 256 colours × 3 bytes RGB
+        let remap_size = 65536u32; // 256 tables × 256 bytes
+        let remap_index_size = 1024u32; // 256 tiles × 4 remaps
+        let object_info_size = 0u32;
+        let car_size = 0u32;
+        let sprite_info_size = 0u32;
+        let sprite_graphics_size = 0u32;
+        let sprite_numbers_size = 0u32;
+
+        let mut data = Vec::new();
+        let header_fields = [
+            GRY_VERSION,
+            side_size,
+            lid_size,
+            aux_size,
+            anim_size,
+            palette_size,
+            remap_size,
+            remap_index_size,
+            object_info_size,
+            car_size,
+            sprite_info_size,
+            sprite_graphics_size,
+            sprite_numbers_size,
+        ];
+        // GRY header is 13 fields = 52 bytes.
+        for field in &header_fields {
+            data.extend_from_slice(&field.to_le_bytes());
+        }
+
+        // Tile data: same paged layout as G24.
+        let mut tile_data = vec![0u8; tile_data_size];
+        for tile in 0..total_blocks + extra {
+            let block_x = tile % 4;
+            let block_y = tile / 4;
+            let base = block_y * BLOCK_ROW_BYTES + block_x * 64;
+            let value = (tile % 255 + 1) as u8;
+            for py in 0..64 {
+                for px in 0..64 {
+                    tile_data[base + py * ROW_STRIDE + px] = value;
+                }
+            }
+        }
+        data.extend_from_slice(&tile_data);
+
+        // Palette: 768 bytes. Colour 1 = (R=30, G=20, B=10), colour 2 = (R=60, G=50, B=40).
+        let mut palette = vec![0u8; 768];
+        palette[3] = 30; // R for colour 1
+        palette[4] = 20; // G
+        palette[5] = 10; // B
+        palette[6] = 60; // R for colour 2
+        palette[7] = 50; // G
+        palette[8] = 40; // B
+        data.extend_from_slice(&palette);
+
+        // Remap tables: identity for table 0.
+        let mut remaps = vec![0u8; 65536];
+        for (i, byte) in remaps.iter_mut().enumerate().take(256) {
+            *byte = i as u8;
+        }
+        data.extend_from_slice(&remaps);
+
+        // Remap index: all zeros (remap table 0 = identity).
+        data.extend_from_slice(&[0u8; 1024]);
+
+        data
+    }
+
+    #[test]
+    fn synthetic_gry_parses_and_decodes() {
+        let data = synthetic_gry();
+        assert!(is_gry(&data));
+        let style = parse_gry(&data).unwrap();
+        assert_eq!(style.header.version, GRY_VERSION);
+        assert_eq!(style.header.side_tiles(), 4);
+        assert_eq!(style.header.lid_tiles(), 2);
+
+        let tiles = decode_gry_tiles(&style).unwrap();
+        assert_eq!(tiles.len(), 259);
+        // Tile 1 (file tile 1) is filled with pixel value 2 → palette colour 2 = (60, 50, 40).
+        assert_eq!(&tiles[1].pixels[0..4], &[60, 50, 40, 255]);
+        // Slot 0 stays transparent.
+        assert_eq!(&tiles[0].pixels[0..4], &[0, 0, 0, 0]);
+        // Lid slot 257 (file tile 5, pixel value 6) → palette colour 6 is zero → opaque black.
+        assert_eq!(&tiles[257].pixels[0..4], &[0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn gry_rejects_bad_version() {
+        let mut data = synthetic_gry();
+        data[0..4].copy_from_slice(&999_u32.to_le_bytes());
+        assert!(!is_gry(&data));
+        let err = parse_gry(&data).unwrap_err();
+        assert!(err.contains("version"));
+    }
+
+    #[test]
+    fn local_gry_styles_parse_when_test_data_is_set() {
+        let Some(root) = std::env::var_os("GMP_VIEWER_GTA1_DATA") else {
+            return;
+        };
+        let root = std::path::PathBuf::from(root);
+        for name in ["style001.gry", "style002.gry", "style003.gry"] {
+            let path = root.join(name);
+            if !path.exists() {
+                continue;
+            }
+            let data = std::fs::read(&path).unwrap();
+            assert!(is_gry(&data), "{name} was not detected as GRY");
+            let style = parse_gry(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(style.header.version, GRY_VERSION);
+            let side = style.header.side_tiles();
+            let lid = style.header.lid_tiles();
+            assert!(side > 0 && side <= 256, "{name}: side tiles {side}");
+            assert!(lid > 0 && lid <= 256, "{name}: lid tiles {lid}");
+
+            let tiles = decode_gry_tiles(&style).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(tiles.len() <= usize::from(crate::mesh::TILE_COUNT));
             let non_empty = tiles
                 .iter()
                 .filter(|t| t.pixels.iter().any(|&p| p != 0))

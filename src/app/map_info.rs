@@ -19,7 +19,7 @@ pub(super) fn render_extra_metadata(ui: &mut egui::Ui, loaded: &LoadedMap) {
         let nav_sectors = &gta1.nav_sectors;
 
         ui.heading("GTA1 map data");
-        stat_row(ui, "Style", format!("{}.g24", header.style));
+        stat_row(ui, "Style", format!("style{:03}", header.style));
         stat_row(ui, "Sample", header.sample.to_string());
         stat_row(ui, "Block count", gta1.cmp.header.block_count().to_string());
         stat_row(

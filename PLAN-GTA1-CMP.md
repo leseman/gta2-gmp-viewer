@@ -53,8 +53,9 @@ Local styles:
 | `style002.g24` | 336 | 194 | 168 | 29 | 4,419,835 |
 | `style003.g24` | 336 | 198 | 149 | 37 | 4,574,921 |
 
-The `.gry` (8-bit) variants are also present but are **not** part of the first
-GTA1 implementation.
+The `.gry` (8-bit) variants are supported via the same decoder path (version 325,
+flat 768-byte RGB palette + 256×256 remap tables instead of paged CLUTs); the
+auto-discovery prefers `.g24` over `.gry` when both are present.
 
 ## 2. Integration points in the current viewer
 
@@ -484,8 +485,19 @@ sprite_numbers   = sprite_graphics + sprite_graphics_size
 ```
 
 Require `version == 336` and `sprite_numbers + sprite_numbers_size == len`
-(plus bounds checks). Reject `.gry`/`.grx` with a clear message until a later
-phase.
+(plus bounds checks).
+
+### 6.1b `.GRY` (8-bit) variant
+
+- Version `325`, header is **13 u32 fields = 52 bytes** (not 64 like G24).
+- Same paged tile layout as G24.
+- After tiles: `anim` → `palette` (768 bytes = 256×RGB) → `remap`
+  (65536 bytes = 256 tables × 256) → `remap_index` (1024 bytes = 256 tiles ×
+  4 remap numbers) → `object_info` → `car` → `sprite_info` →
+  `sprite_graphics` → `sprite_numbers`.
+- Decoding: pixel → remap table lookup (`remap_index[tile*4+0]`) → palette
+  RGB; pixel 0 stays transparent. Remap 0 is baked into the remap table 0
+  (identity).
 
 ### 6.2 Tile decoding
 
@@ -547,14 +559,14 @@ untouched.
 | `src/gta1/mod.rs` | New: `Gta1Map`, header structs, `is_cmp`, `parse`, `convert`, `inventory`. |
 | `src/gta1/cmp.rs` | New: strict section parser, nav/object/route/location readers. |
 | `src/gta1/convert.rs` | New: column/block conversion, surface rules, dedup, zones. |
-| `src/gta1/g24.rs` | New (phase 3): G24 header, tile + CLUT decode, `Vec<StyTile>`. |
+| `src/gta1/g24.rs` | New (phase 3): G24 + GRY headers, tile + CLUT/palette decode, `Vec<StyTile>`. |
 | `src/gta1/tests.rs` | New: unit + integration tests. |
 | `src/main.rs` / `src/lib` if any | Add `mod gta1;` beside `mod ps1;`. |
 | `src/app/loaded.rs` | Format dispatch; store `gta1`. |
 | `src/app/files.rs` | Open filter; recent-map handling. |
 | `src/app/panels.rs` | Status/help text and map title. |
 | `src/app/map_info.rs` | "GTA1 CMP" format label, section sizes, style/sample, object/route/nav counts. |
-| `src/style.rs` | Phase 3: detect `version 336` G24, call `gta1::g24::decode`. |
+| `src/style.rs` | Phase 3: detect `version 336` G24 / `325` GRY, call `gta1::g24::decode*`; auto-discover `styleNNN.g24`/`.gry`. |
 | `src/recent.rs` | None (works as-is). |
 | `README.md`, `PLAN.md` | Document GTA1 support and link this plan. |
 | `Cargo.toml` | No new dependencies expected. |
@@ -632,7 +644,8 @@ untouched.
 - [x] Atlas slots (side `N`, lid `256 + N`), `LoadedStyle` integration.
 - [x] Automatic `styleNNN.g24` discovery beside the map; Open-style filter.
 - [ ] Validate flips/rotation/remap and tile-0 handling in Tiles mode.
-- [ ] Optional: `.gry` 8-bit support.
+- [x] `.gry` 8-bit support (version 325, 52-byte header, flat RGB palette +
+      256-entry remap tables); auto-discovery prefers `.g24` over `.gry`.
 
 ### Phase 4 — fidelity / extras
 - [ ] Flat-block transparency or GTA2-flat-face mapping.
@@ -687,8 +700,9 @@ Open questions to resolve during implementation:
    info-panel format label enough?
 2. For overview classification, should water remain `Field` (pickable) or get
    a distinct `MapSurface::Water` colour using block type 1?
-3. Is `.gry` support worth the extra palette/remap work, or is `.g24` enough
-   for the installs the user cares about?
+3. ~~Is `.gry` support worth the extra palette/remap work?~~ — **Done.** GRY
+   support is implemented (version 325, 52-byte header, flat RGB palette +
+   remap tables); `.g24` is preferred when both exist.
 4. Should GTA1 objects/cars/routes/spawns appear in the 3D view at all, or only
    in the overview/info panel (matching how GTA2 objects are treated today)?
 
