@@ -543,6 +543,12 @@ pub fn decode_gry_tiles(style: &GryStyle) -> Result<Vec<StyTile>, String> {
     Ok(tiles)
 }
 
+/// Scale a 6-bit VGA DAC palette value (0–63) to 8-bit (0–255) using bit
+/// replication, so 63 maps exactly to 255.
+fn scale_6bit_to_8bit(value: u8) -> u8 {
+    (value << 2) | (value >> 4)
+}
+
 /// Decode a single `.GRY` file tile into 64×64 RGBA pixels.
 fn decode_gry_tile(style: &GryStyle, file_tile: usize) -> Result<Option<Vec<u8>>, String> {
     // Same paged layout as G24.
@@ -565,16 +571,18 @@ fn decode_gry_tile(style: &GryStyle, file_tile: usize) -> Result<Option<Vec<u8>>
             rgba[dst + 3] = 0; // transparent
             continue;
         }
-        // Apply remap, then look up the flat RGB palette.
+        // Apply remap, then look up the flat RGB palette. The GRY palette is
+        // 6-bit VGA DAC (0–63 per channel), so scale to 8-bit with bit
+        // replication: (v << 2) | (v >> 4) maps 63 → 255.
         let mapped = remap_table
             .get(usize::from(pixel))
             .copied()
             .unwrap_or(pixel);
         let pal_offset = usize::from(mapped) * 3;
         if let Some(rgb) = style.palette.get(pal_offset..pal_offset + 3) {
-            rgba[dst] = rgb[0];
-            rgba[dst + 1] = rgb[1];
-            rgba[dst + 2] = rgb[2];
+            rgba[dst] = scale_6bit_to_8bit(rgb[0]);
+            rgba[dst + 1] = scale_6bit_to_8bit(rgb[1]);
+            rgba[dst + 2] = scale_6bit_to_8bit(rgb[2]);
             rgba[dst + 3] = 255;
         }
     }
@@ -867,7 +875,8 @@ mod tests {
         }
         data.extend_from_slice(&tile_data);
 
-        // Palette: 768 bytes. Colour 1 = (R=30, G=20, B=10), colour 2 = (R=60, G=50, B=40).
+        // Palette: 768 bytes of 6-bit VGA DAC values (0–63 per channel).
+        // Colour 1 = (R=30, G=20, B=10), colour 2 = (R=60, G=50, B=40).
         let mut palette = vec![0u8; 768];
         palette[3] = 30; // R for colour 1
         palette[4] = 20; // G
@@ -901,12 +910,22 @@ mod tests {
 
         let tiles = decode_gry_tiles(&style).unwrap();
         assert_eq!(tiles.len(), 259);
-        // Tile 1 (file tile 1) is filled with pixel value 2 → palette colour 2 = (60, 50, 40).
-        assert_eq!(&tiles[1].pixels[0..4], &[60, 50, 40, 255]);
+        // Tile 1 (file tile 1) is filled with pixel value 2 → palette colour 2
+        // = 6-bit (60, 50, 40) → 8-bit via bit replication:
+        //   60→(240|3)=243, 50→(200|3)=203, 40→(160|2)=162.
+        assert_eq!(&tiles[1].pixels[0..4], &[243, 203, 162, 255]);
         // Slot 0 stays transparent.
         assert_eq!(&tiles[0].pixels[0..4], &[0, 0, 0, 0]);
         // Lid slot 257 (file tile 5, pixel value 6) → palette colour 6 is zero → opaque black.
         assert_eq!(&tiles[257].pixels[0..4], &[0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn gry_palette_is_scaled_from_6bit_to_8bit() {
+        // 63 (max 6-bit) must map to exactly 255.
+        assert_eq!(scale_6bit_to_8bit(63), 255);
+        assert_eq!(scale_6bit_to_8bit(0), 0);
+        assert_eq!(scale_6bit_to_8bit(32), 130); // (128 | 2)
     }
 
     #[test]
